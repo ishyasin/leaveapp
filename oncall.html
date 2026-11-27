@@ -190,6 +190,8 @@
   .week-block td.merged .mname{display:block;overflow:hidden;text-overflow:ellipsis;}
   .week-block td.merged.clickable{cursor:pointer;}
   @media print{.lockbar{display:none !important;}}
+  .xl-drop{display:flex;flex-direction:column;gap:4px;align-items:center;justify-content:center;text-align:center;padding:26px 14px;border:2px dashed var(--border);border-radius:10px;background:var(--surface-subtle);cursor:pointer;margin-bottom:6px;}
+  .xl-drop:hover,.xl-drop:focus-visible,.xl-drop.over{border-color:var(--teal);background:var(--surface-alt);outline:none;}
 </style>
 </head>
 <body>
@@ -283,7 +285,15 @@
         </details>
         <div class="holiday-rows" id="bhRows"></div>
 
-        <h3 style="margin:16px 0 4px;">4. Quick build</h3>
+        <h3 style="margin:16px 0 4px;">4. Import from Excel</h3>
+        <p class="small" style="margin-top:0;">Drag your rota spreadsheet (.xlsx) onto the box. The file is read in your browser only. You will then be asked to pair each name in the spreadsheet with a pharmacist in the portal and confirm before anything is written.</p>
+        <div id="xlMsg"></div>
+        <div id="xlDrop" class="xl-drop" role="button" tabindex="0" aria-label="Drop an Excel rota here, or press Enter to choose a file">
+          <strong>Drop the Excel rota here</strong><span class="small">or click to choose a file (.xlsx)</span>
+        </div>
+        <input type="file" id="xlFile" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>
+
+        <h3 style="margin:16px 0 4px;">5. Quick build</h3>
         <p class="small" style="margin-top:0;">Choose a pharmacist, then paste their dates in the format <strong>DD/MM/YYYY</strong> (one per line, or separated by spaces or commas). Their name goes into every one of those slots. On a Saturday, Sunday or bank holiday the Onsite slot is filled too. Repeat for each pharmacist, then fine-tune single days in the grid above.</p>
         <div id="buildMsg"></div>
         <form id="buildForm">
@@ -299,7 +309,7 @@
           </div>
         </form>
 
-        <h3 style="margin:18px 0 4px;">5. Complete rota</h3>
+        <h3 style="margin:18px 0 4px;">6. Complete rota</h3>
         <p class="small" style="margin-top:0;" id="completeHint"></p>
         <button type="button" class="primary" id="completeBtn" onclick="completeRota()">Complete rota</button>
       </div>
@@ -475,6 +485,8 @@
 
 <script src="shared.js?v=202611191300"></script>
 <script src="oncall-swaps.js"></script>
+<script src="vendor/xlsx-reader.js"></script>
+<script src="oncall-import.js"></script>
 <script>
 let PROFILE = null;
 let PROFILES = [];

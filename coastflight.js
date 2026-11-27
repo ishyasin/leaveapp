@@ -366,26 +366,29 @@ function build() {
     const osc = (type, f) => { const o = ac.createOscillator(); o.type = type; o.frequency.value = f; o.start(); return o; };
     const set = (p, v, k) => { if (ac) p.setTargetAtTime(v, ac.currentTime, k || .08); };
     const T = () => ac.currentTime;
-        const setup = () => {
-      ho = osc("sawtooth", 1100); const ho2 = osc("sine", 1650); const f = ac.createBiquadFilter(); f.type = "bandpass"; f.frequency.value = 1400; f.Q.value = 4; hg = ac.createGain(); hg.gain.value = 0; ho.connect(f); ho2.connect(f); f.connect(hg); hg.connect(master); ho.w2 = ho2;
-      [rg, rf] = loopNoise("lowpass", 240, .5); [ag, af] = loopNoise("lowpass", 520, .8);
-      const lf = osc("sine", 31), lg = ac.createGain(); lg.gain.value = .5; lf.connect(lg); lg.connect(ag.gain); };
+        let jth = .4, jab = false, ci = null;
+    const crackle = () => { if (!ac || !master) return; const r = .1 * (.25 + jth * .5) + (jab ? .7 : 0); if (Math.random() < r * .35) { const s = ac.createBufferSource(); s.buffer = nzb; const f = ac.createBiquadFilter(); f.type = "bandpass"; f.frequency.value = 1500 + Math.random() * 3000; f.Q.value = 1.2; const g = ac.createGain(), t = ac.currentTime, d = .02 + Math.random() * .05; g.gain.setValueAtTime(.18 + Math.random() * .2, t); g.gain.exponentialRampToValueAtTime(.0001, t + d); s.connect(f); f.connect(g); g.connect(master); s.start(t, Math.random()); s.stop(t + d + .02); } };
+    const setup = () => {
+      wf.Q.value = .9;
+      const f = ac.createBiquadFilter(); f.type = "bandpass"; f.frequency.value = 2300; f.Q.value = 4; hg = ac.createGain(); hg.gain.value = 0; ho = osc("sawtooth", 2300); const ho2 = osc("sine", 3450); ho.connect(f); ho2.connect(f); f.connect(hg); hg.connect(master); ho.w2 = ho2; ho.wf = f;
+      [rg, rf] = loopNoise("lowpass", 300, .5); [ag, af] = loopNoise("lowpass", 1500, .8);
+      const lf = osc("sine", 37), lg = ac.createGain(); lg.gain.value = .6; lf.connect(lg); lg.connect(ag.gain); ci = setInterval(crackle, 45); };
     const api = {
       init() { if (ac) { try { ac.resume(); } catch (e) {} return; }
         try { ac = new (window.AudioContext || window.webkitAudioContext)(); master = ac.createGain(); master.gain.value = on ? .55 : 0; master.connect(ac.destination);
           nzb = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate); const d = nzb.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-          [wg, wf] = loopNoise("bandpass", 600, .7); setup(); label(); } catch (e) { ac = null; } },
+          [wg, wf] = loopNoise("bandpass", 2200, .9); setup(); label(); } catch (e) { ac = null; } },
       toggle() { on = !on; try { localStorage.setItem("pdSound", on ? "on" : "off"); } catch (e) {} if (master) set(master.gain, on ? .55 : 0, .02); label(); },
-      close() { try { if (ac) ac.close(); } catch (e) {} ac = null; },
+      close() { clearInterval(ci); try { if (ac) ac.close(); } catch (e) {} ac = null; },
       get ok() { return !!ac; }, tone, noise, set, T, label,
       nodes: () => ({ ac, master, wg, wf }), osc, loopNoise
     };
         Object.assign(api, {
-      fly(sp, bo, run) { if (!ac) return; const k = run ? 1 : 0;
-        set(wg.gain, k * (.07 + sp * .003 + (bo ? .06 : 0)), .2); set(wf.frequency, 900 + sp * 25 + (bo ? 500 : 0), .25);
-        set(rg.gain, k * (.2 + sp * .008 + (bo ? .12 : 0)), .2); set(rf.frequency, 220 + sp * 6 + (bo ? 120 : 0), .25);
-        set(ho.frequency, 1000 + sp * 22 + (bo ? 450 : 0), .3); ho.w2.frequency.setTargetAtTime(1500 + sp * 33 + (bo ? 650 : 0), ac.currentTime, .3); set(hg.gain, k * (.012 + (bo ? .01 : 0)), .2);
-        set(ag.gain, k && bo ? .34 : 0, bo ? .08 : .25); set(af.frequency, bo ? 700 : 400, .15); },
+      fly(sp, bo, run) { if (!ac) return; const k = run ? 1 : 0, th = Math.max(0, Math.min(1, (sp - 12) / 45)); jth = th; jab = !!bo && !!run;
+        set(wg.gain, k * (.3 * (.35 + th * .9) + (bo ? .1 : 0)), .2); set(wf.frequency, 2200 + 1400 * th + (bo ? 400 : 0), .25);
+        set(rg.gain, k * (.3 + th * .35), .2); set(rf.frequency, 300 + 80 * th, .25);
+        const wa = 2300 + 1300 * th + (bo ? 520 : 0); set(ho.frequency, wa, .3); set(ho.w2.frequency, wa * 1.5, .3); set(ho.wf.frequency, wa * 1.3, .3); set(hg.gain, k * .05 * (.5 + th * 1.3), .2);
+        set(ag.gain, k && bo ? .42 : 0, bo ? .08 : .3); set(af.frequency, bo ? 2100 : 1500, .2); },
       ring(c) { if (!ac) return; const t = T(), f = 523 * Math.pow(2, Math.min(c, 12) / 12 * .9); tone(f, t, .18, "triangle", .16); tone(f * 1.5, t + .07, .22, "triangle", .14); noise(.12, "highpass", 5000, .04, t); },
       miss() { if (ac) tone(260, T(), .2, "triangle", .07, 150); },
       gold() { if (!ac) return; const t = T(); [523, 659, 784, 1047, 1319].forEach((f, i) => tone(f, t + i * .07, .2, "square", .08)); noise(.5, "highpass", 3000, .05, t); },
