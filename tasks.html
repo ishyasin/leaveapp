@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self' https://*.supabase.co; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none';">
-<title>My Tasks — Pharmacy Portal</title>
+<title>Task Manager — Pharmacy Portal</title>
 <script>
 // Applies the last-known colour theme/mode (cached by applyTheme()/
 // applyColorMode() in shared.js) before first paint, so a user who
@@ -22,14 +22,17 @@
   <div class="tk-wrap">
     <div class="tk-head">
       <div style="flex:1;min-width:240px;">
-        <h1 style="margin:0;">My Tasks</h1>
+        <h1 style="margin:0;">Task Manager</h1>
         <div class="tk-private" id="tkPrivate"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg> <span id="tkPrivateTxt">Private &mdash; only you can see these tasks</span></div>
       </div>
       <div class="tk-tabs" role="tablist">
         <button type="button" role="tab" id="tabLong" class="on" onclick="showTab('long')">Long-term</button>
         <button type="button" role="tab" id="tabDaily" onclick="showTab('daily')">Daily list</button>
+        <button type="button" role="tab" id="tabCal" onclick="showTab('cal')">Calendar</button>
         <button type="button" role="tab" id="tabSet" onclick="showTab('set')">Set tasks <span id="setBadge" class="tk-badge" style="display:none;"></span></button>
+        <button type="button" role="tab" id="tabTeams" style="display:none;" onclick="showTab('teams')">Team Builder</button>
       </div>
+      <button type="button" class="secondary tk-export" id="xlBtn" onclick="exportXlsx()" title="Download your tasks as an Excel file">Export to Excel</button>
     </div>
     <div id="tkMsg"></div>
 
@@ -67,6 +70,22 @@
       </div>
     </div>
 
+    <!-- CALENDAR -->
+    <div id="paneCal" style="display:none;">
+      <div class="cal-bar">
+        <div class="cal-nav"><button type="button" class="secondary" id="calPrev" aria-label="Previous month">&#9664;</button><h2 id="calTitle" aria-live="polite"></h2><button type="button" class="secondary" id="calNext" aria-label="Next month">&#9654;</button><button type="button" class="secondary" id="calToday">Today</button></div>
+        <div class="cal-filters" role="group" aria-label="Show on calendar">
+          <label><input type="checkbox" id="fOwn" checked><i class="cal-key t-own"></i>Own (private)</label>
+          <label><input type="checkbox" id="fSet" checked><i class="cal-key t-set"></i>Set for me</label>
+          <label id="fByBox" style="display:none;"><input type="checkbox" id="fBy" checked><i class="cal-key t-by"></i>Set by me for others</label>
+          <label><input type="checkbox" id="fDaily" checked><i class="cal-key t-daily"></i>Daily list</label>
+        </div>
+      </div>
+      <div class="cal-grid-wrap"><div class="cal-grid" id="calGrid" role="grid" aria-label="Task calendar"></div></div>
+      <p class="small" id="calNoDate" style="margin:8px 0 0;"></p>
+      <section class="bd-strip col cal-day" id="calDay" aria-live="polite"></section>
+    </div>
+
     <!-- SET TASKS -->
     <div id="paneSet" style="display:none;">
       <div class="bd-strip col">
@@ -90,6 +109,7 @@
           <h2 style="margin-top:0;" id="dockHead">Set a task</h2>
           <div id="dockBody">
             <form id="assignForm">
+              <div id="asTeamsBox" style="display:none;margin-bottom:10px;"><label style="margin:0 0 4px;">Quick pick: teams</label><div class="bd-chips" id="asTeams" role="group" aria-label="Teams"></div><a href="#teams" class="small" onclick="showTab('teams');return false;">Manage teams</a></div>
               <div class="tk-people-head"><label style="margin:0;">Who is it for?</label>
                 <span><button type="button" class="secondary" onclick="pickAll(true)">Select all</button> <button type="button" class="secondary" onclick="pickAll(false)">Clear</button></span></div>
               <div class="tk-people" id="assignPeople"></div>
@@ -102,6 +122,51 @@
         </aside>
       </div>
     </div>
+
+    <!-- TEAM BUILDER -->
+    <div id="paneTeams" style="display:none;">
+      <p class="small" style="margin:0 0 12px;">Build teams of the people you set tasks for (for example <b>Team Medicine</b>). Add or remove people whenever you like, then pick the team on the Set tasks tab to set one task for everyone in it. Teams are private to you.</p>
+      <div class="tm-grid">
+        <div>
+          <div class="tm-head"><h2 style="margin:0;">Your teams</h2><button type="button" class="primary" id="tmNew">+ New team</button></div>
+          <div id="tmList" class="tm-list"></div>
+          <p class="small" id="tmEmpty" style="display:none;">No teams yet. Choose <b>+ New team</b> to build one.</p>
+        </div>
+        <aside class="bd-panel tm-edit" id="tmEdit" style="display:none;">
+          <h2 style="margin-top:0;" id="tmHead">New team</h2>
+          <div id="tmMsg"></div>
+          <label for="tmName">Team name</label><input type="text" id="tmName" maxlength="60" placeholder="e.g. Team Medicine">
+          <div class="tk-people-head"><label for="tmSearch" style="margin:0;">People in this team <span class="small" id="tmCount"></span></label>
+            <span><button type="button" class="secondary" onclick="tmAll(true)">Select all</button> <button type="button" class="secondary" onclick="tmAll(false)">Clear</button></span></div>
+          <input type="search" id="tmSearch" placeholder="Search people" aria-label="Search people">
+          <div class="tk-people" id="tmPeople"></div>
+          <div class="modal-actions" style="margin-top:12px;">
+            <button type="button" class="secondary" id="tmDel" style="display:none;">Delete team</button>
+            <button type="button" class="secondary" id="tmCancel">Cancel</button>
+            <button type="button" class="primary" id="tmSave">Save team</button>
+          </div>
+        </aside>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="overlay" id="dayOverlay" style="display:none;">
+  <div class="modal">
+    <h3 id="dayHead">New task</h3>
+    <div id="dayMsg"></div>
+    <form id="dayForm">
+      <div id="dayWho" style="display:none;margin-bottom:6px;">
+        <label style="display:flex;gap:8px;align-items:center;margin:4px 0;font-weight:600;"><input type="radio" name="dayFor" value="me" checked style="width:auto;margin:0;"> Just me (own, private)</label>
+        <label style="display:flex;gap:8px;align-items:center;margin:4px 0;font-weight:600;"><input type="radio" name="dayFor" value="others" style="width:auto;margin:0;"> Other people or a team</label>
+      </div>
+      <label for="dayTitle">Task</label><input type="text" id="dayTitle" maxlength="200" required>
+      <label for="dayNote">Note (optional)</label><input type="text" id="dayNote" maxlength="500">
+      <div class="modal-actions">
+        <button type="button" class="secondary" onclick="closeDay()">Cancel</button>
+        <button type="submit" class="primary" id="daySave">Add task</button>
+      </div>
+    </form>
   </div>
 </div>
 
@@ -125,6 +190,55 @@
 
 <style>
   .tk-wrap{max-width:1280px;margin:0 auto;}
+  .tk-export{width:auto;margin:0 0 0 auto;align-self:center;}
+  .own-chip{display:inline-flex;align-items:center;gap:4px;}
+  .cal-bar{display:flex;gap:12px 20px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-bottom:10px;}
+  .cal-nav{display:flex;align-items:center;gap:8px;}
+  .cal-nav h2{margin:0;font-size:20px;min-width:170px;text-align:center;}
+  .cal-nav button{width:auto;margin:0;padding:6px 12px;}
+  .cal-filters{display:flex;gap:6px 16px;flex-wrap:wrap;font-size:13px;}
+  .cal-filters label{display:inline-flex;align-items:center;gap:6px;margin:0;font-weight:600;cursor:pointer;}
+  .cal-filters input{width:auto;margin:0;}
+  .cal-key{width:12px;height:12px;border-radius:3px;display:inline-block;background:var(--ec);}
+  .t-own{--ec:var(--teal);}.t-set{--ec:#6d28d9;}.t-by{--ec:#b45309;}.t-daily{--ec:#64748b;}
+  .cal-grid-wrap{overflow-x:auto;}
+  .cal-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));min-width:560px;border:1px solid var(--border);border-radius:12px;overflow:hidden;background:var(--surface);}
+  .cal-dow{padding:6px 8px;font-size:12px;font-weight:800;text-align:center;background:var(--border);}
+  .cal-cell{all:unset;box-sizing:border-box;display:flex;flex-direction:column;gap:2px;min-height:92px;padding:4px 5px;border-top:1px solid var(--border);border-left:1px solid var(--border);cursor:pointer;min-width:0;}
+  .cal-cell:nth-child(7n+8){border-left:0;}
+  .cal-cell:hover{background:rgba(127,127,127,.08);}
+  .cal-cell:focus-visible{outline:3px solid var(--teal);outline-offset:-3px;}
+  .cal-cell.out{opacity:.45;}
+  .cal-cell.sel{background:rgba(20,160,160,.14);box-shadow:inset 0 0 0 2px var(--teal);}
+  .cal-n{font-size:12px;font-weight:800;align-self:flex-end;min-width:22px;height:22px;line-height:22px;text-align:center;border-radius:999px;}
+  .cal-cell.today .cal-n{background:var(--teal);color:#fff;}
+  .cal-ev{display:block;font-size:11.5px;font-weight:700;line-height:1.25;padding:1px 6px;border-radius:5px;color:#fff;background:var(--ec);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .cal-ev.done{opacity:.5;text-decoration:line-through;}
+  .cal-ev.over{box-shadow:inset 0 0 0 2px #b91c1c;}
+  .cal-more{font-size:11px;font-weight:700;opacity:.75;}
+  .cal-day h3{margin:0;font-size:16px;}
+  .cal-row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:8px 10px;border:1px solid var(--border);border-left:5px solid var(--ec);border-radius:8px;background:var(--surface);}
+  .cal-row input[type=checkbox]{width:20px;height:20px;margin:0;accent-color:var(--teal);flex:none;}
+  .cal-row .cr-t{flex:1 1 200px;min-width:0;font-weight:700;overflow-wrap:anywhere;}
+  .cal-row.done .cr-t{text-decoration:line-through;opacity:.6;}
+  .cal-add{display:flex;gap:8px;flex-wrap:wrap;}
+  .cal-add input{margin:0;flex:1 1 200px;width:auto;}
+  .cal-add button{width:auto;margin:0;}
+  @media (max-width:640px){.cal-grid{min-width:0;}.cal-cell{min-height:58px;}.cal-ev{font-size:0;height:7px;padding:0;border-radius:4px;}.cal-more{font-size:10px;}.cal-nav h2{min-width:0;font-size:17px;}}
+  .tm-grid{display:grid;gap:16px;grid-template-columns:minmax(0,1fr) 340px;align-items:start;}
+  .tm-head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px;}
+  .tm-head button{width:auto;margin:0;}
+  .tm-list{display:grid;gap:10px;}
+  .tm-card{background:var(--surface);border:1px solid var(--border);border-left:5px solid var(--teal);border-radius:10px;padding:10px 14px;}
+  .tm-card.on{box-shadow:0 0 0 2px var(--teal);}
+  .tm-card h3{margin:0 0 4px;font-size:16px;}
+  .tm-mem{display:flex;gap:4px;flex-wrap:wrap;margin:6px 0;}
+  .tm-mem span{font-size:12px;font-weight:700;padding:1px 8px;border-radius:999px;border:1px solid var(--border);}
+  .tm-card .bd-act{display:flex;gap:6px;margin-top:6px;}
+  .tm-card .bd-act button{width:auto;margin:0;padding:3px 10px;font-size:12px;}
+  .tm-edit{position:static;}
+  .tm-edit .tk-people{max-height:300px;grid-template-columns:1fr;}
+  @media (max-width:860px){.tm-grid{grid-template-columns:minmax(0,1fr);}}
   .tk-head{display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin-bottom:16px;}
   .tk-private{display:inline-flex;align-items:center;gap:8px;margin-top:6px;font-size:13px;font-weight:600;color:#14532d;background:#dcfce7;border:1px solid #86efac;padding:4px 12px;border-radius:999px;}
   .tk-tabs{display:flex;background:var(--border);border-radius:12px;padding:4px;gap:4px;}
@@ -254,9 +368,10 @@
   @media (prefers-reduced-motion:reduce){.tk-fill{transition:none;}}
 </style>
 
-<script src="shared.js?v=202611191300"></script>
+<script src="vendor/xlsx-writer.js"></script>
+<script src="shared.js?v=202612021800"></script>
 <script>
-let PROFILE = null, TASKS = [], ASSIGNED = [], PEOPLE = [];
+let PROFILE = null, TASKS = [], ASSIGNED = [], PEOPLE = [], TEAMS = [];
 const CAN_SET = () => ["lead_pharmacist", "superuser", "developer"].includes(PROFILE.role);
 const TZ = "Europe/London";
 const todayStr = () => new Date().toLocaleDateString("en-CA", { timeZone: TZ });
@@ -268,20 +383,28 @@ const clr = () => { document.getElementById("tkMsg").innerHTML = ""; };
   PROFILE = await requireAuth();
   if (!PROFILE) return;
   document.getElementById("lgDue").min = todayStr(); document.getElementById("asDue").min = todayStr();
-  try { const t = localStorage.getItem("tk_tab"); if (t === "daily") showTab("daily"); } catch (e) {}
-  if (location.hash === "#set") showTab("set");
+  if (CAN_SET()) { document.getElementById("tabTeams").style.display = ""; document.getElementById("fByBox").style.display = ""; }
   await load();
+  try { const t = localStorage.getItem("tk_tab"); if (["daily", "cal"].includes(t)) showTab(t); } catch (e) {}
+  if (location.hash === "#set") showTab("set");
+  if (location.hash === "#calendar") showTab("cal");
+  if (location.hash === "#teams") showTab("teams");
 })();
 
+const TABS = ["long", "daily", "cal", "set", "teams"];
 function showTab(t) {
-  document.getElementById("paneLong").style.display = t === "long" ? "" : "none";
-  document.getElementById("paneDaily").style.display = t === "daily" ? "" : "none";
-  document.getElementById("paneSet").style.display = t === "set" ? "" : "none";
-  document.getElementById("tabLong").classList.toggle("on", t === "long");
-  document.getElementById("tabDaily").classList.toggle("on", t === "daily");
-  document.getElementById("tabSet").classList.toggle("on", t === "set");
-  document.getElementById("tkPrivateTxt").textContent = t === "set" ? "Set tasks are visible only to the person they are set for and the Lead Pharmacists / Clinical Team Leads who oversee them" : "Private \u2014 only you can see these tasks";
+  if (t === "teams" && !CAN_SET()) t = "long";
+  TABS.forEach(k => {
+    const pane = document.getElementById("pane" + k[0].toUpperCase() + k.slice(1)), tab = document.getElementById("tab" + k[0].toUpperCase() + k.slice(1));
+    if (pane) pane.style.display = k === t ? "" : "none";
+    if (tab) { tab.classList.toggle("on", k === t); tab.setAttribute("aria-selected", k === t ? "true" : "false"); }
+  });
+  document.getElementById("tkPrivateTxt").textContent = t === "set" ? "Set tasks are visible only to the person they are set for and the Lead Pharmacists / Clinical Team Leads who oversee them"
+    : t === "teams" ? "Teams are private \u2014 only you can see the teams you build"
+    : t === "cal" ? "Your own tasks are private (labelled Own); tasks set for you show who set them"
+    : "Private \u2014 only you can see these tasks";
   try { localStorage.setItem("tk_tab", t); } catch (e) {}
+  if (t === "cal") renderCal();
   animateBars();
 }
 
@@ -295,8 +418,15 @@ async function load() {
     const r3 = await sb.rpc("get_assignable_users");
     if (!r3.error) { PEOPLE = r3.data || []; buildPeople(); }
   }
+  if (CAN_SET()) {
+    const r4 = await sb.rpc("get_task_teams");
+    if (!r4.error) TEAMS = r4.data || [];
+  }
   render();
   renderSet();
+  buildTeamChips();
+  renderTeams();
+  renderCal();
 }
 
 const ROLE_HEAD = { pharmacist: "Pharmacists", lead_pharmacist: "Lead Pharmacists", superuser: "Clinical Team Leads" };
@@ -311,7 +441,7 @@ function buildPeople() {
   updAsBtn();
 }
 const picked = () => [...document.querySelectorAll("#assignPeople input:checked")].map(i => i.value);
-const pickAll = (on) => { document.querySelectorAll("#assignPeople input").forEach(i => { i.checked = on; }); updAsBtn(); };
+const pickAll = (on) => { document.querySelectorAll("#assignPeople input").forEach(i => { i.checked = on; }); updAsBtn(); if (typeof buildTeamChips === "function") buildTeamChips(); };
 function updAsBtn() { const n = picked().length; document.getElementById("asBtn").textContent = n ? `Set task for ${n} ${n === 1 ? "person" : "people"}` : "Set task"; }
 document.addEventListener("change", e => { if (e.target.closest && e.target.closest("#assignPeople")) updAsBtn(); });
 
@@ -322,6 +452,8 @@ function dueInfo(t, today) {
 const initials = (n) => (n || "?").split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join("");
 let OV_P = "";
 const bar = (u) => u ? `<div class="bd-prog"><div class="tk-bar"><div class="tk-fill" data-pct="${u.pct}"></div></div><span>${u.pct}%</span></div>` : "";
+const ownChip = () => `<span class="bd-chip own-chip" style="--cc:var(--teal)" title="Private: only you can see this task"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>Own</span>`;
+const teamChip = (t) => t.team_name ? `<span class="bd-chip" style="--cc:#6d28d9">${escapeHtml(t.team_name)}</span>` : "";
 const chip = (u, done) => done ? `<span class="bd-chip" style="--cc:#15803d">Done</span>` : u ? `<span class="bd-chip" style="--cc:${u.color}">${escapeHtml(u.label)}</span>` : `<span class="bd-chip" style="--cc:#64748b">No deadline</span>`;
 function renderSet() {
   const today = todayStr();
@@ -336,7 +468,7 @@ function renderSet() {
     return `<div class="bd-card${t.done ? " is-done" : ""}" style="--tc:${t.done ? "#15803d" : u ? u.color : "#64748b"}">
       <label class="bd-check"><input type="checkbox" ${t.done ? "checked" : ""} aria-label="Done" onchange="toggleAssigned('${t.id}', this.checked)"><span class="bd-title">${escapeHtml(t.title)}</span></label>
       ${t.note ? `<div class="bd-note">${escapeHtml(t.note)}</div>` : ""}
-      <div class="bd-meta">${chip(u, t.done)}<span class="small">${t.due_date ? "Due " + escapeHtml(fmtDate(t.due_date)) : ""}</span></div>
+      <div class="bd-meta">${chip(u, t.done)}${teamChip(t)}<span class="small">${t.due_date ? "Due " + escapeHtml(fmtDate(t.due_date)) : ""}</span></div>
       <div class="bd-by">Set by ${escapeHtml(t.by_name)} on ${escapeHtml(fmtDate(t.created_at.slice(0, 10)))}</div>
       ${t.done ? "" : bar(u)}</div>`;
   };
@@ -366,7 +498,7 @@ function renderSet() {
         <div class="bd-title">${escapeHtml(t.title)}</div>
         ${t.note ? `<div class="bd-note">${escapeHtml(t.note)}</div>` : ""}
         <div class="bd-meta"><span class="bd-av" title="${escapeHtml(t.to_name)}">${escapeHtml(initials(t.to_name))}</span><span class="small">${escapeHtml(t.to_name)}</span></div>
-        <div class="bd-meta">${chip(u, t.done)}<span class="small">${t.due_date ? "Due " + escapeHtml(fmtDate(t.due_date)) : ""}</span></div>
+        <div class="bd-meta">${chip(u, t.done)}${teamChip(t)}<span class="small">${t.due_date ? "Due " + escapeHtml(fmtDate(t.due_date)) : ""}</span></div>
         <div class="bd-by">Set by ${escapeHtml(t.by_name)} on ${escapeHtml(fmtDate(t.created_at.slice(0, 10)))}</div>
         ${t.done ? "" : bar(u)}
         ${t.assigned_by === PROFILE.id ? `<div class="bd-act"><button type="button" class="secondary" onclick="delAssigned('${t.id}')">Delete</button></div>` : ""}</div>`;
@@ -374,7 +506,7 @@ function renderSet() {
     if (document.getElementById("ovBulk").checked) {
       // group identical tasks set together (same setter, title, note, deadline, time)
       const gm = new Map();
-      list.forEach(t => { const k = [t.assigned_by, t.title, t.note || "", t.due_date || "", t.created_at].join("\u0001"); (gm.get(k) || gm.set(k, []).get(k)).push(t); });
+      list.forEach(t => { const k = [t.assigned_by, t.title, t.note || "", t.due_date || "", t.created_at, t.team_name || ""].join("\u0001"); (gm.get(k) || gm.set(k, []).get(k)).push(t); });
       const groups = [...gm.values()];
       const gCard = (g) => {
         if (g.length === 1) return ovCard(g[0]);
@@ -383,7 +515,7 @@ function renderSet() {
         const c = nd === g.length ? "#15803d" : od ? "#b91c1c" : "var(--teal)";
         return `<div class="bd-card bd-group" style="--tc:${c}">
           <div class="bd-title">${escapeHtml(t.title)}</div>${t.note ? `<div class="bd-note">${escapeHtml(t.note)}</div>` : ""}
-          <div class="bd-meta"><span class="bd-chip" style="--cc:var(--teal)">${g.length} people</span><span class="bd-chip" style="--cc:#15803d">${nd} of ${g.length} done</span>${od ? `<span class="bd-chip" style="--cc:#b91c1c">${od} overdue</span>` : ""}</div>
+          <div class="bd-meta">${teamChip(t)}<span class="bd-chip" style="--cc:var(--teal)">${g.length} people</span><span class="bd-chip" style="--cc:#15803d">${nd} of ${g.length} done</span>${od ? `<span class="bd-chip" style="--cc:#b91c1c">${od} overdue</span>` : ""}</div>
           ${t.due_date ? `<div class="bd-by">Due ${escapeHtml(fmtDate(t.due_date))}</div>` : ""}
           <div class="bd-prog"><div class="tk-bar"><div class="tk-fill" data-pct="${pct}" style="--tc:#15803d"></div></div><span>${pct}%</span></div>
           <details class="bd-people"><summary>Show people</summary>${g.map(x => `<div class="bd-prow"><span class="bd-av" title="${escapeHtml(x.to_name)}">${escapeHtml(initials(x.to_name))}</span><span>${escapeHtml(x.to_name)}</span><b class="${x.done ? "ok" : x.due_date && x.due_date < today ? "bad" : ""}">${x.done ? "Done" : x.due_date && x.due_date < today ? "Overdue" : "Open"}</b></div>`).join("")}</details>
@@ -427,7 +559,7 @@ document.getElementById("assignForm").addEventListener("submit", async (e) => {
   const ids = picked();
   if (!ids.length) { msg("Choose at least one person."); return; }
   const b = document.getElementById("asBtn"); b.disabled = true;
-  const r = await rpc("assign_task", { p_to: ids, p_title: document.getElementById("asTitle").value, p_note: document.getElementById("asNote").value || null, p_due: document.getElementById("asDue").value || null });
+  const r = await rpc("assign_task", { p_to: ids, p_title: document.getElementById("asTitle").value, p_note: document.getElementById("asNote").value || null, p_due: document.getElementById("asDue").value || null, p_team: teamForPicked(ids) });
   b.disabled = false;
   if (!r.error) {
     document.getElementById("asTitle").value = ""; document.getElementById("asNote").value = ""; document.getElementById("asDue").value = ""; pickAll(false);
@@ -466,7 +598,7 @@ function render() {
       `<div class="bd-card" style="--tc:${c}">
         <label class="bd-check"><input type="checkbox" aria-label="Mark complete" onchange="${own ? "toggle" : "toggleAssigned"}('${t.id}', this.checked)"><span class="bd-title">${escapeHtml(t.title)}</span></label>
         ${t.note ? `<div class="bd-note">${escapeHtml(t.note)}</div>` : ""}
-        <div class="bd-meta">${chip(u)}${!own ? `<span class="bd-chip" style="--cc:var(--teal)">Set by ${escapeHtml(t.by_name)}</span>` : ""}</div>
+        <div class="bd-meta">${chip(u)}${own ? ownChip() : `<span class="bd-chip" style="--cc:#6d28d9">Set by ${escapeHtml(t.by_name)}</span>${teamChip(t)}`}</div>
         ${t.due_date ? `<div class="bd-by">Due ${escapeHtml(fmtDate(t.due_date))}</div>` : ""}
         ${bar(u)}
         ${own ? `<div class="bd-act"><button type="button" class="secondary" onclick="openEdit('${t.id}')">Edit</button><button type="button" class="secondary" onclick="del('${t.id}')">Delete</button></div>` : ""}</div>` });
@@ -480,7 +612,7 @@ function render() {
   document.getElementById("lgEmpty").style.display = total ? "none" : "";
   document.getElementById("lgDoneSum").textContent = `Completed (${done.length})`;
   document.getElementById("nDone").textContent = done.length;
-  document.getElementById("lgDone").innerHTML = done.slice(0, 30).map(t => `<div class="bd-card is-done" style="--tc:#15803d"><label class="bd-check"><input type="checkbox" checked aria-label="Reopen" onchange="toggle('${t.id}', this.checked)"><span class="bd-title">${escapeHtml(t.title)}</span></label><div class="bd-act"><button type="button" class="secondary" aria-label="Delete" onclick="del('${t.id}')">Delete</button></div></div>`).join("") || '<p class="small bd-none">Nothing completed yet</p>';
+  document.getElementById("lgDone").innerHTML = done.slice(0, 30).map(t => `<div class="bd-card is-done" style="--tc:#15803d"><label class="bd-check"><input type="checkbox" checked aria-label="Reopen" onchange="toggle('${t.id}', this.checked)"><span class="bd-title">${escapeHtml(t.title)}</span></label><div class="bd-meta">${ownChip()}</div><div class="bd-act"><button type="button" class="secondary" aria-label="Delete" onclick="del('${t.id}')">Delete</button></div></div>`).join("") || '<p class="small bd-none">Nothing completed yet</p>';
 
   // daily board
   const dts = TASKS.filter(t => t.kind === "daily");
@@ -495,10 +627,10 @@ function render() {
     carry.style.display = "";
     carry.innerHTML = `<button type="button" class="primary" onclick="carryOver(false)">Move to today</button><button type="button" class="secondary" onclick="carryOver(true)">Discard</button>`;
   } else carry.style.display = "none";
-  document.getElementById("dyStale").innerHTML = stale.map(t => `<div class="bd-card" style="--tc:#b45309"><div class="bd-title">${escapeHtml(t.title)}</div><div class="bd-by">From ${escapeHtml(fmtDate(t.task_date))}</div></div>`).join("");
+  document.getElementById("dyStale").innerHTML = stale.map(t => `<div class="bd-card" style="--tc:#b45309"><div class="bd-title">${escapeHtml(t.title)}</div><div class="bd-meta">${ownChip()}</div><div class="bd-by">From ${escapeHtml(fmtDate(t.task_date))}</div></div>`).join("");
   document.getElementById("dyStaleNone").style.display = stale.length ? "none" : "";
   document.getElementById("nCarry").textContent = stale.length;
-  const dcard = (t) => `<div class="bd-card${t.done ? " is-done" : ""}" style="--tc:${t.done ? "#15803d" : "var(--teal)"}"><label class="bd-check"><input type="checkbox" ${t.done ? "checked" : ""} aria-label="Done" onchange="toggle('${t.id}', this.checked)"><span class="bd-title">${escapeHtml(t.title)}</span></label><div class="bd-act"><button type="button" class="secondary" aria-label="Delete task" onclick="del('${t.id}')">&times;</button></div></div>`;
+  const dcard = (t) => `<div class="bd-card${t.done ? " is-done" : ""}" style="--tc:${t.done ? "#15803d" : "var(--teal)"}"><label class="bd-check"><input type="checkbox" ${t.done ? "checked" : ""} aria-label="Done" onchange="toggle('${t.id}', this.checked)"><span class="bd-title">${escapeHtml(t.title)}</span></label><div class="bd-meta">${ownChip()}</div><div class="bd-act"><button type="button" class="secondary" aria-label="Delete task" onclick="del('${t.id}')">&times;</button></div></div>`;
   const dopen = todays.filter(t => !t.done), ddone = todays.filter(t => t.done);
   document.getElementById("dyList").innerHTML = dopen.map(dcard).join("");
   document.getElementById("dyEmpty").style.display = dopen.length ? "none" : "";
@@ -564,6 +696,206 @@ document.getElementById("editForm").addEventListener("submit", async (e) => {
   if (error) { showMsg(document.getElementById("edMsg"), error.message, "error"); return; }
   closeEdit(); await load();
 });
+
+
+/* ======================= CALENDAR ======================= */
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const DOWS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const isoOf = (n) => new Date(n * 86400000).toISOString().slice(0, 10);
+const CAL = { y: +todayStr().slice(0, 4), m: +todayStr().slice(5, 7) - 1, sel: todayStr() };
+const calShow = (id) => document.getElementById(id).checked;
+const TYPE_LABEL = { own: "Own (private)", set: "Set for me", by: "Set by me", daily: "Daily list" };
+function calItems() {
+  const map = new Map(), add = (d, it) => { if (!d) return; (map.get(d) || map.set(d, []).get(d)).push(it); };
+  let undated = 0;
+  if (calShow("fOwn")) TASKS.filter(t => t.kind === "long").forEach(t => add(t.due_date, { type: "own", id: t.id, title: t.title, note: t.note, done: t.done, date: t.due_date }));
+  if (calShow("fDaily")) TASKS.filter(t => t.kind === "daily").forEach(t => add(t.task_date, { type: "daily", id: t.id, title: t.title, done: t.done, date: t.task_date }));
+  if (calShow("fSet")) ASSIGNED.filter(t => t.assigned_to === PROFILE.id).forEach(t => { if (!t.due_date) undated++; add(t.due_date, { type: "set", id: t.id, title: t.title, note: t.note, done: t.done, date: t.due_date, who: t.by_name, team: t.team_name }); });
+  if (CAN_SET() && calShow("fBy")) ASSIGNED.filter(t => t.assigned_by === PROFILE.id && t.assigned_to !== PROFILE.id).forEach(t => { if (!t.due_date) undated++; add(t.due_date, { type: "by", id: t.id, title: t.title, note: t.note, done: t.done, date: t.due_date, who: t.to_name, team: t.team_name }); });
+  return { map, undated };
+}
+function renderCal() {
+  if (document.getElementById("paneCal").style.display === "none") return;
+  const { map, undated } = calItems(), today = todayStr();
+  document.getElementById("calTitle").textContent = `${MONTHS[CAL.m]} ${CAL.y}`;
+  const first = Date.UTC(CAL.y, CAL.m, 1) / 86400000, lead = (new Date(first * 86400000).getUTCDay() + 6) % 7;
+  const dim = new Date(Date.UTC(CAL.y, CAL.m + 1, 0)).getUTCDate(), weeks = Math.ceil((lead + dim) / 7);
+  let h = DOWS.map(d => `<div class="cal-dow" role="columnheader">${d}</div>`).join("");
+  for (let i = 0; i < weeks * 7; i++) {
+    const n = first - lead + i, d = isoOf(n), inM = d.slice(0, 7) === `${CAL.y}-${String(CAL.m + 1).padStart(2, "0")}`;
+    const all = map.get(d) || [], dly = all.filter(x => x.type === "daily"), rest = all.filter(x => x.type !== "daily");
+    const evs = [];
+    if (dly.length) evs.push(`<span class="cal-ev t-daily">Daily ${dly.filter(x => x.done).length}/${dly.length}</span>`);
+    rest.forEach(x => evs.push(`<span class="cal-ev t-${x.type}${x.done ? " done" : ""}${!x.done && d < today && x.type !== "by" ? " over" : ""}" title="${escapeHtml(TYPE_LABEL[x.type] + ": " + x.title)}">${escapeHtml(x.title)}</span>`));
+    const shown = evs.slice(0, 3).join("") + (evs.length > 3 ? `<span class="cal-more">+${evs.length - 3} more</span>` : "");
+    h += `<button type="button" role="gridcell" class="cal-cell${inM ? "" : " out"}${d === today ? " today" : ""}${d === CAL.sel ? " sel" : ""}" data-d="${d}" aria-label="${escapeHtml(fmtDate(d))}${all.length ? ", " + all.length + " task" + (all.length === 1 ? "" : "s") : ""}"><span class="cal-n">${+d.slice(8)}</span>${shown}</button>`;
+  }
+  document.getElementById("calGrid").innerHTML = h;
+  document.getElementById("calNoDate").textContent = undated ? `${undated} set task${undated === 1 ? " has" : "s have"} no deadline, so ${undated === 1 ? "it is" : "they are"} not on the calendar.` : "";
+  renderCalDay(map);
+}
+function renderCalDay(map) {
+  map = map || calItems().map;
+  const d = CAL.sel, today = todayStr(), all = map.get(d) || [];
+  const row = (x) => {
+    const act = x.type === "own" || x.type === "daily" ? "toggle" : x.type === "set" ? "toggleAssigned" : "";
+    const chipH = x.type === "own" || x.type === "daily" ? ownChip() : x.type === "set" ? `<span class="bd-chip" style="--cc:#6d28d9">Set by ${escapeHtml(x.who)}</span>${x.team ? `<span class="bd-chip" style="--cc:#6d28d9">${escapeHtml(x.team)}</span>` : ""}`
+      : `<span class="bd-chip" style="--cc:#b45309">Set for ${escapeHtml(x.who)}</span>${x.team ? `<span class="bd-chip" style="--cc:#b45309">${escapeHtml(x.team)}</span>` : ""}`;
+    const st = x.done ? `<span class="bd-chip" style="--cc:#15803d">Done</span>` : d < today && x.type !== "daily" ? `<span class="bd-chip" style="--cc:#b91c1c">Overdue</span>` : "";
+    return `<div class="cal-row t-${x.type}${x.done ? " done" : ""}">${act ? `<input type="checkbox" ${x.done ? "checked" : ""} aria-label="Done" onchange="${act}('${x.id}', this.checked)">` : ""}<div class="cr-t">${escapeHtml(x.title)}${x.note ? `<div class="small" style="font-weight:400;opacity:.75;">${escapeHtml(x.note)}</div>` : ""}</div>${chipH}${st}</div>`;
+  };
+  const longs = all.filter(x => x.type !== "daily"), dly = all.filter(x => x.type === "daily");
+  let h = `<h3>${escapeHtml(new Date(dayNum(d) * 86400000).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }))}${d === today ? " (today)" : ""}</h3>`;
+  h += longs.length ? `<div style="display:grid;gap:8px;">${longs.map(row).join("")}</div>` : `<p class="small" style="margin:0;">No tasks due on this day.</p>`;
+  if (dly.length) h += `<h3 style="font-size:14px;">Daily list</h3><div style="display:grid;gap:8px;">${dly.map(row).join("")}</div>`;
+  if (d >= today) h += `<form class="cal-add" id="calAdd"><input type="text" id="calAddT" maxlength="200" required placeholder="Add an own task due on this day" aria-label="New own task due on this day"><button type="submit" class="primary">+ Add task</button></form>`;
+  const box = document.getElementById("calDay"); box.innerHTML = h;
+  const f = document.getElementById("calAdd");
+  if (f) f.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const r = await rpc("add_personal_task", { p_kind: "long", p_title: document.getElementById("calAddT").value, p_note: null, p_due: CAL.sel });
+    if (!r.error) msg("Own task added to " + fmtDate(CAL.sel) + ".", "ok");
+  });
+}
+function calMove(dm) { let m = CAL.m + dm, y = CAL.y; if (m < 0) { m = 11; y--; } if (m > 11) { m = 0; y++; } CAL.m = m; CAL.y = y; renderCal(); }
+document.getElementById("calPrev").addEventListener("click", () => calMove(-1));
+document.getElementById("calNext").addEventListener("click", () => calMove(1));
+document.getElementById("calToday").addEventListener("click", () => { const t = todayStr(); CAL.y = +t.slice(0, 4); CAL.m = +t.slice(5, 7) - 1; CAL.sel = t; renderCal(); });
+document.getElementById("calGrid").addEventListener("contextmenu", (e) => { if (e.ctrlKey && e.target.closest(".cal-cell")) e.preventDefault(); });
+let DAY_D = null;
+function openDay(d) {
+  CAL.sel = d; renderCal();
+  if (d < todayStr()) { msg("Tasks can only be set for today or a later day."); return; }
+  clr(); DAY_D = d;
+  document.getElementById("dayHead").textContent = "New task for " + fmtDate(d);
+  document.getElementById("dayMsg").innerHTML = ""; document.getElementById("dayTitle").value = ""; document.getElementById("dayNote").value = "";
+  document.getElementById("dayWho").style.display = CAN_SET() ? "" : "none";
+  document.querySelector('input[name="dayFor"][value="me"]').checked = true;
+  document.getElementById("dayOverlay").style.display = "";
+  document.getElementById("dayTitle").focus();
+}
+function closeDay() { document.getElementById("dayOverlay").style.display = "none"; DAY_D = null; }
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && DAY_D) closeDay(); });
+document.getElementById("dayForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const title = document.getElementById("dayTitle").value, note = document.getElementById("dayNote").value || null, d = DAY_D;
+  const others = CAN_SET() && document.querySelector('input[name="dayFor"]:checked').value === "others";
+  if (others) {
+    closeDay(); showTab("set");
+    document.getElementById("asTitle").value = title; document.getElementById("asNote").value = note || ""; document.getElementById("asDue").value = d;
+    msg("Choose who the task is for (a team or individuals), then press Set task.", "ok");
+    document.getElementById("assignPeople").scrollIntoView({ block: "nearest" }); return;
+  }
+  const b = document.getElementById("daySave"); b.disabled = true;
+  const { error } = await sb.rpc("add_personal_task", { p_kind: "long", p_title: title, p_note: note, p_due: d });
+  b.disabled = false;
+  if (error) { showMsg(document.getElementById("dayMsg"), error.message, "error"); return; }
+  closeDay(); await load(); msg("Own task added for " + fmtDate(d) + ".", "ok");
+});
+document.getElementById("calGrid").addEventListener("click", (e) => {
+  const c = e.target.closest(".cal-cell"); if (!c) return;
+  if (e.ctrlKey || e.metaKey) { e.preventDefault(); openDay(c.dataset.d); return; }
+  CAL.sel = c.dataset.d;
+  if (CAL.sel.slice(0, 7) !== `${CAL.y}-${String(CAL.m + 1).padStart(2, "0")}`) { CAL.y = +CAL.sel.slice(0, 4); CAL.m = +CAL.sel.slice(5, 7) - 1; }
+  renderCal();
+});
+["fOwn", "fSet", "fBy", "fDaily"].forEach(id => document.getElementById(id).addEventListener("change", renderCal));
+
+/* ======================= EXPORT TO EXCEL ======================= */
+const dOf = (s) => { if (!s) return ""; const [y, m, d] = String(s).slice(0, 10).split("-").map(Number); return new Date(y, m - 1, d); };
+function xStatus(done, due, today) { return done ? "Done" : due && due < today ? "Overdue" : "Open"; }
+function exportXlsx() {
+  if (typeof MiniXlsx === "undefined") { msg("The Excel export could not load. Refresh the page and try again."); return; }
+  const today = todayStr(), mine = [];
+  TASKS.filter(t => t.kind === "long").sort((a, b) => a.due_date.localeCompare(b.due_date)).forEach(t => mine.push({ "Type": "Own (private)", "List": "Long-term", "Task": t.title, "Note": t.note || "", "Set by": "", "Team": "", "Start date": dOf(t.start_date), "Due / date": dOf(t.due_date), "Status": xStatus(t.done, t.due_date, today), "Completed on": t.done_at ? dOf(t.done_at.slice(0, 10)) : "" }));
+  TASKS.filter(t => t.kind === "daily").sort((a, b) => a.task_date.localeCompare(b.task_date)).forEach(t => mine.push({ "Type": "Own (private)", "List": "Daily", "Task": t.title, "Note": "", "Set by": "", "Team": "", "Start date": "", "Due / date": dOf(t.task_date), "Status": t.done ? "Done" : t.task_date < today ? "Carried over" : "Open", "Completed on": t.done_at ? dOf(t.done_at.slice(0, 10)) : "" }));
+  ASSIGNED.filter(t => t.assigned_to === PROFILE.id).forEach(t => mine.push({ "Type": "Set for me", "List": "Long-term", "Task": t.title, "Note": t.note || "", "Set by": t.by_name, "Team": t.team_name || "", "Start date": dOf(t.start_date), "Due / date": dOf(t.due_date), "Status": xStatus(t.done, t.due_date, today), "Completed on": t.done_at ? dOf(t.done_at.slice(0, 10)) : "" }));
+  const sheets = [{ name: "My tasks", rows: mine.length ? mine : [{ "Type": "No tasks yet" }] }];
+  const by = ASSIGNED.filter(t => t.assigned_by === PROFILE.id && t.assigned_to !== PROFILE.id);
+  if (CAN_SET() || by.length) sheets.push({ name: "Tasks I set", rows: by.length ? by.sort((a, b) => (a.due_date || "9999").localeCompare(b.due_date || "9999") || a.to_name.localeCompare(b.to_name)).map(t => ({ "Set for": t.to_name, "Team": t.team_name || "", "Task": t.title, "Note": t.note || "", "Set on": dOf(t.created_at.slice(0, 10)), "Due": dOf(t.due_date), "Status": xStatus(t.done, t.due_date, today), "Completed on": t.done_at ? dOf(t.done_at.slice(0, 10)) : "" })) : [{ "Set for": "No tasks set yet" }] });
+  MiniXlsx.download(`task-manager-${today}.xlsx`, sheets);
+  msg("Your tasks have been exported to Excel. The file stays on your device.", "ok");
+}
+
+/* ======================= TEAM BUILDER ======================= */
+const peopleHtml = (sel, q) => {
+  q = (q || "").toLowerCase();
+  let h = "";
+  ["pharmacist", "lead_pharmacist", "superuser"].forEach(r => {
+    const g = PEOPLE.filter(p => p.role === r && (!q || (p.full_name + " " + p.initials).toLowerCase().includes(q))); if (!g.length) return;
+    h += `<h4>${ROLE_HEAD[r]}</h4>` + g.map(p => `<label><input type="checkbox" value="${p.id}" ${sel.has(p.id) ? "checked" : ""}> ${escapeHtml(p.full_name)} (${escapeHtml(p.initials)})</label>`).join("");
+  });
+  return h || '<span class="small">Nobody found.</span>';
+};
+let TM = null; // { id|null, sel:Set }
+const nameOf = (id) => { const p = PEOPLE.find(x => x.id === id); return p ? p.full_name : "Someone"; };
+function renderTeams() {
+  if (!CAN_SET()) return;
+  document.getElementById("tmEmpty").style.display = TEAMS.length ? "none" : "";
+  document.getElementById("tmList").innerHTML = TEAMS.map(t => `<div class="tm-card${TM && TM.id === t.id ? " on" : ""}"><h3>${escapeHtml(t.name)} <span class="small">(${t.member_ids.length} ${t.member_ids.length === 1 ? "person" : "people"})</span></h3>
+    <div class="tm-mem">${t.member_ids.map(id => `<span>${escapeHtml(nameOf(id))}</span>`).join("") || '<span class="small">No members yet</span>'}</div>
+    <div class="bd-act"><button type="button" class="secondary" onclick="tmEdit('${t.id}')">Edit members</button><button type="button" class="secondary" onclick="tmSetFor('${t.id}')">Set a task for this team</button></div></div>`).join("");
+  document.getElementById("tmEdit").style.display = TM ? "" : "none";
+  if (TM) tmDraw();
+}
+function tmDraw() {
+  document.getElementById("tmPeople").innerHTML = peopleHtml(TM.sel, document.getElementById("tmSearch").value);
+  document.getElementById("tmCount").textContent = `(${TM.sel.size} selected)`;
+  document.getElementById("tmDel").style.display = TM.id ? "" : "none";
+  document.getElementById("tmHead").textContent = TM.id ? "Edit team" : "New team";
+}
+function tmEdit(id) {
+  const t = TEAMS.find(x => x.id === id);
+  TM = { id: t ? t.id : null, sel: new Set(t ? t.member_ids : []) };
+  document.getElementById("tmName").value = t ? t.name : ""; document.getElementById("tmSearch").value = ""; document.getElementById("tmMsg").innerHTML = "";
+  renderTeams(); document.getElementById("tmName").focus();
+}
+const tmAll = (on) => { if (!TM) return; document.querySelectorAll("#tmPeople input").forEach(i => { i.checked = on; on ? TM.sel.add(i.value) : TM.sel.delete(i.value); }); document.getElementById("tmCount").textContent = `(${TM.sel.size} selected)`; };
+document.getElementById("tmNew").addEventListener("click", () => tmEdit(null));
+document.getElementById("tmCancel").addEventListener("click", () => { TM = null; renderTeams(); });
+document.getElementById("tmSearch").addEventListener("input", () => { if (TM) tmDraw(); });
+document.getElementById("tmPeople").addEventListener("change", (e) => { if (!TM || !e.target.value) return; e.target.checked ? TM.sel.add(e.target.value) : TM.sel.delete(e.target.value); document.getElementById("tmCount").textContent = `(${TM.sel.size} selected)`; });
+document.getElementById("tmSave").addEventListener("click", async () => {
+  if (!TM) return;
+  const b = document.getElementById("tmSave"); b.disabled = true;
+  const { error } = await sb.rpc("save_task_team", { p_id: TM.id, p_name: document.getElementById("tmName").value, p_members: [...TM.sel] });
+  b.disabled = false;
+  if (error) { showMsg(document.getElementById("tmMsg"), error.message, "error"); return; }
+  TM = null; await load(); msg("Team saved.", "ok");
+});
+document.getElementById("tmDel").addEventListener("click", async () => {
+  if (!TM || !TM.id || !await uiConfirm("Delete this team? Tasks already set for its members are not affected.")) return;
+  const { error } = await sb.rpc("delete_task_team", { p_id: TM.id });
+  if (error) { showMsg(document.getElementById("tmMsg"), error.message, "error"); return; }
+  TM = null; await load(); msg("Team deleted.", "ok");
+});
+// quick-pick chips on the Set tasks form
+function buildTeamChips() {
+  const box = document.getElementById("asTeamsBox"); if (!CAN_SET()) return;
+  box.style.display = TEAMS.length ? "" : "none";
+  const sel = new Set(picked());
+  document.getElementById("asTeams").innerHTML = TEAMS.map(t => `<button type="button" data-t="${t.id}" class="${t.member_ids.length && t.member_ids.every(id => sel.has(id)) ? "on" : ""}">${escapeHtml(t.name)} <i>${t.member_ids.length}</i></button>`).join("");
+}
+document.getElementById("asTeams").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-t]"); if (!b) return;
+  const t = TEAMS.find(x => x.id === b.dataset.t); if (!t) return;
+  const on = !b.classList.contains("on");
+  document.querySelectorAll("#assignPeople input").forEach(i => { if (t.member_ids.includes(i.value)) i.checked = on; });
+  updAsBtn();
+});
+document.addEventListener("change", e => { if (e.target.closest && e.target.closest("#assignPeople")) buildTeamChips(); });
+function tmSetFor(id) {
+  showTab("set"); pickAll(false);
+  const t = TEAMS.find(x => x.id === id); if (!t) return;
+  document.querySelectorAll("#assignPeople input").forEach(i => { i.checked = t.member_ids.includes(i.value); });
+  updAsBtn(); buildTeamChips(); document.getElementById("asTitle").focus();
+}
+// when exactly one saved team is selected, remember its name on the task so the group shows "Team X"
+function teamForPicked(ids) {
+  const s = new Set(ids);
+  const t = TEAMS.find(x => x.member_ids.length === s.size && x.member_ids.every(id => s.has(id)));
+  return t ? t.name : null;
+}
 
 </script>
 </body>

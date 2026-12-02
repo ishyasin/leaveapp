@@ -795,7 +795,7 @@
   </div>
 </div>
 
-<script src="shared.js?v=202611191300"></script>
+<script src="shared.js?v=202612021800"></script>
 <script>
 let PROFILE = null;
 let PROFILES = [];
@@ -2361,7 +2361,7 @@ const FB_LABELS = {
   "general": "General comment", "new-idea": "A new function idea",
   "leave-requests": "Leave requests", "leave-calendar": "Two-site leave calendar", "leave-approvals": "Approvals board",
   "oncall-rota": "On-call rota", "oncall-swaps": "On-call swaps", "oncall-autoswap": "Automatic swap mode",
-  "tasks-personal": "My Tasks", "tasks-set": "Set tasks", "huddle": "Huddle Board", "quick-links": "Quick Links",
+  "tasks-personal": "Task Manager", "tasks-set": "Set tasks", "huddle": "Huddle Board", "quick-links": "Quick Links",
   "echo": "ED&G\u2122 Echo", "dashboard": "Dashboard", "notifications": "Notifications", "themes": "Themes & display"
 };
 const fbLabel = k => FB_LABELS[k] || k;
@@ -2445,24 +2445,26 @@ const FR_ITEMS = [
  ],
  [
   "tasks-personal",
-  "My Tasks",
+  "Task Manager",
   "Long-term and daily task lists",
-  "My Tasks",
+  "Task Manager",
   [
    "Private to each person; nobody else, including Developers, can see them",
    "Long-term tasks with a deadline, on a board of Overdue, This week, Later and Done",
    "Progress bar from green to amber to red, with \"N days left\"",
-   "Daily list with a progress strip; ticked tasks clear at midnight, unfinished ones can carry over"
+   "Daily list with a progress strip; ticked tasks clear at midnight, unfinished ones can carry over",
+   "Calendar view of every task, with your own private tasks labelled Own, and an Excel export of your tasks"
   ]
  ],
  [
   "tasks-set",
   "Set tasks",
   "Supervisor-set tasks with progress",
-  "My Tasks",
+  "Task Manager",
   [
    "Supervisors set tasks for one or many people; never for peers of the same grade",
    "Grouped view shows \"x of N done\", an overdue count and per-person status",
+   "Team Builder: save named teams (e.g. Team Medicine) and set a task for a whole team in one click",
    "The recipient is notified and sees the task under \"Set for me\""
   ]
  ],
@@ -2507,7 +2509,7 @@ const FR_ITEMS = [
   "Home, Dashboard & Alerts",
   [
    "Opens at sign-in (optional) or from the top bar",
-   "Tiles: Leave to approve, My leave, My tasks, Next on-call, Off today, Huddle and Quick links",
+   "Tiles: Leave to approve, My leave, Task Manager, Next on-call, Off today, Huddle and Quick links",
    "Customise by hiding, reordering and resizing tiles; saved to your account"
   ]
  ],

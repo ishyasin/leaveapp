@@ -24,7 +24,7 @@ const RO_ADMIN_MSG = "Pharmacy Admin accounts are read-only: you can view everyt
 })();
 function applyPharmacyAdminMode() {
   window.__RO_ADMIN = true;
-  // My Tasks holds only the person's own private lists, so it stays fully usable.
+  // Task Manager holds only the person's own private lists, so it stays fully usable.
   if (["tasks.html", "chat.html"].includes(window.location.pathname.split("/").pop())) return;
   document.body.classList.add("ro-padmin");
   if (!document.getElementById("roAdminBanner")) {
@@ -2992,7 +2992,7 @@ function renderTopbar(profile) {
     ["huddle.html", "Huddle Board", page === "huddle.html"],
     ["links.html", "Quick Links", page === "links.html"],
     ["oncall.html", "On-Call Rota", page === "oncall.html"],
-    ["tasks.html", "My Tasks", page === "tasks.html"],
+    ["tasks.html", "Task Manager", page === "tasks.html"],
     ["chat.html", "ED&G Echo™", page === "chat.html"],
   ];
   if (isTechnicianRole(profile)) {

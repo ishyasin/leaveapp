@@ -262,8 +262,8 @@
     </a>
     <a class="portal-tile" href="tasks.html">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3.5" width="16" height="17" rx="2"/><path d="M8 9l1.6 1.6L12.5 7.5M8 15l1.6 1.6 2.9-3.1M14.5 9.5H17M14.5 15.5H17"/></svg>
-      <h2>My Tasks</h2>
-      <p>Your own private to-do lists: long-term tasks with deadlines and a daily list. Only you can see them.</p>
+      <h2>Task Manager</h2>
+      <p>Your tasks on lists and a calendar: private long-term and daily tasks, plus tasks set for you. Export to Excel.</p>
     </a>
     <a class="portal-tile" href="chat.html">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.5-4.6A8 8 0 1 1 21 12z"/><path d="M8.5 11h7M8.5 14.5h4"/></svg>
@@ -336,7 +336,7 @@
   <div class="bot-fig"><div class="g-rig" id="graemeRig"></div></div>
 </div>
 
-<script src="shared.js?v=202611191300"></script>
+<script src="shared.js?v=202612021800"></script>
 <script>
 // GRAEMe sticker-sheet poses. Each pose is an opaque body picture (eyes painted out), two separate glowing eyes,
 // optional extras (lightbulb, question mark, cheer sparks) and an antenna light, so they can be animated.
@@ -509,7 +509,7 @@ window.GRAEME_POSES = {"neutral":{"w":195,"h":260,"src":"data:image/webp;base64,
     { pose: "tablet", sel: '.portal-tile[href="huddle.html"]', text: "Huddle Board: pinned notices and updates for your site, with a searchable history." },
     { pose: "shrug", sel: '.portal-tile[href="links.html"]', text: "Don\u2019t need to explain this one." },
     { pose: "idea", sel: '.portal-tile[href="oncall.html"]', text: "On-Call Rota: auto-approval of on-call swaps can be switched on and off. Both pharmacists still need to agree to the swap." },
-    { pose: "thumbs", sel: '.portal-tile[href="tasks.html"]', text: "My Tasks: set your own daily and weekly tasks. Your rotation supervisor can set agreed tasks for you." },
+    { pose: "thumbs", sel: '.portal-tile[href="tasks.html"]', text: "Task Manager: keep your own daily and long-term tasks, see them on a calendar, and receive tasks set by your supervisor." },
     { pose: "point", sel: '.home-btn', text: "This is the Home button. From any page, one click brings you back here.", below: true, top: true },
     { pose: "present", sel: '#sideHandle', text: "This tab on the left edge pops out the navigation. Watch, I\u2019ll open it.", side: true, lazy: true, pressNav: true },
     { pose: "thumbs", sel: '#sideNav', text: "Every page is in here. Just move your mouse to the left edge to pop it out again.", side: true, lazy: true, needNav: true, noFlash: true },
@@ -786,7 +786,7 @@ async function saveBanner(e) {
 // (the codes themselves are never in this file). If it is right, that game's file is fetched and opened.
 (() => {
   let on = false, busy = false;
-  const GAMES = { 1: { file: "portal-defence.js", global: "PortalDefence" }, 2: { file: "tile-defence.js", global: "TileDefence" }, 3: { file: "payback.js", global: "PortalPayback" }, 4: { file: "escape.js", global: "PortalEscape" }, 6: { file: "emergency-drop.js", global: "PortalDrop" }, 7: { file: "dispensary-dash.js", global: "PortalDash" }, 8: { file: "jetpack.js", global: "PortalJet" }, 9: { file: "shelfmatch.js", global: "PortalShelf" }, 10: { file: "coastflight.js", global: "PortalCoast" }, 11: { file: "antidote-rush.js", global: "PortalRush" } };
+  const GAMES = { 1: { file: "portal-defence.js", global: "PortalDefence" }, 2: { file: "tile-defence.js", global: "TileDefence" }, 3: { file: "payback.js", global: "PortalPayback" }, 4: { file: "escape.js", global: "PortalEscape" }, 6: { file: "emergency-drop.js", global: "PortalDrop" }, 7: { file: "dispensary-dash.js", global: "PortalDash" }, 8: { file: "jetpack.js", global: "PortalJet" }, 9: { file: "shelfmatch.js", global: "PortalShelf" }, 10: { file: "coastflight.js", global: "PortalCoast" }, 11: { file: "antidote-rush.js", global: "PortalRush" }, 12: { file: "escape2.js", global: "PortalEscape2" } };
   async function refreshOn() {
     try {
       const { data: { session } } = await sb.auth.getSession();
@@ -800,7 +800,7 @@ async function saveBanner(e) {
     return new Promise((resolve, reject) => {
       if (window[g.global]) return resolve();
       const s = document.createElement("script");
-      s.src = g.file + "?v=202611210915";
+      s.src = g.file + "?v=202611281400";
       s.onload = () => resolve(); s.onerror = () => reject(new Error("load failed"));
       document.head.appendChild(s);
     });

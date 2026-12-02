@@ -170,7 +170,7 @@
       const due = (D.overdue || 0) + (D.week || 0);
       const ring = (label, done, total) => { const pct = total ? Math.round(done / total * 100) : 0;
         return `<div class="dash-rw"><div class="dash-ring sm" style="--p:${pct}" data-l="${total ? pct + "%" : "0"}" role="img" aria-label="${label}: ${done} of ${total} done"></div><div class="dash-sub"><strong>${label}</strong><br>${done} of ${total}</div></div>`; };
-      tile("tasks", 4, "tasks.html", "My tasks", due ? `${due} due soon` : "", `<div class="dash-rings">${ring("Daily", D.dailyDone || 0, D.dailyTotal || 0)}${ring("Long term", D.longDone || 0, D.longTotal || 0)}${ring("Set for me", D.setDone || 0, D.setTotal || 0)}</div>${D.overdue ? `<div class="dash-sub" style="margin-top:8px"><strong class="dash-bad">${D.overdue} overdue</strong></div>` : ""}`);
+      tile("tasks", 4, "tasks.html", "Task Manager", due ? `${due} due soon` : "", `<div class="dash-rings">${ring("Daily", D.dailyDone || 0, D.dailyTotal || 0)}${ring("Long term", D.longDone || 0, D.longTotal || 0)}${ring("Set for me", D.setDone || 0, D.setTotal || 0)}</div>${D.overdue ? `<div class="dash-sub" style="margin-top:8px"><strong class="dash-bad">${D.overdue} overdue</strong></div>` : ""}`);
     }
     // Row 2
     if (D.shiftOk && (isOncallPoolMember(profile) || D.nextShift)) {
