@@ -20,20 +20,20 @@
 <div class="topbar" id="topbar"></div>
 <div class="wrap">
   <div class="tk-wrap">
-    <div class="tk-head">
-      <div style="flex:1;min-width:240px;">
-        <h1 style="margin:0;">Task Manager</h1>
-        <div class="tk-private" id="tkPrivate"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg> <span id="tkPrivateTxt">Private &mdash; only you can see these tasks</span></div>
+    <header class="tk-hero">
+      <div class="tk-hero-top">
+        <div><small id="tkToday"></small><h1>Task Manager</h1><div class="tk-private" id="tkPrivate"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg> <span id="tkPrivateTxt">Private &mdash; only you can see these tasks</span></div></div>
+        <button type="button" class="tk-export" id="xlBtn" onclick="exportXlsx()" title="Download your tasks as an Excel file"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0l-4-4m4 4l4-4M4 20h16"/></svg>Export to Excel</button>
       </div>
-      <div class="tk-tabs" role="tablist">
+      <div class="tk-stats" id="tkStats"></div>
+    </header>
+    <div class="tk-tabs" role="tablist">
         <button type="button" role="tab" id="tabLong" class="on" onclick="showTab('long')">Long-term</button>
         <button type="button" role="tab" id="tabDaily" onclick="showTab('daily')">Daily list</button>
         <button type="button" role="tab" id="tabCal" onclick="showTab('cal')">Calendar</button>
         <button type="button" role="tab" id="tabSet" onclick="showTab('set')">Set tasks <span id="setBadge" class="tk-badge" style="display:none;"></span></button>
         <button type="button" role="tab" id="tabTeams" style="display:none;" onclick="showTab('teams')">Team Builder</button>
       </div>
-      <button type="button" class="secondary tk-export" id="xlBtn" onclick="exportXlsx()" title="Download your tasks as an Excel file">Export to Excel</button>
-    </div>
     <div id="tkMsg"></div>
 
     <!-- LONG-TERM -->
@@ -366,6 +366,47 @@
   @media (max-width:600px){.bd-grid.c4{grid-template-columns:minmax(0,1fr);}}
   .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);}
   @media (prefers-reduced-motion:reduce){.tk-fill{transition:none;}}
+
+  /* ---- Task Manager redesign ---- */
+  .tk-hero{background:var(--navy);color:#fff;border-radius:18px;padding:20px 22px 0;position:relative;overflow:hidden;margin-bottom:6px;}
+  .tk-hero:before{content:"";position:absolute;right:-60px;top:-80px;width:280px;height:280px;border-radius:50%;border:38px solid rgba(255,255,255,.07);pointer-events:none;}
+  .tk-hero-top{display:flex;gap:16px;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;position:relative;}
+  .tk-hero small{opacity:.75;font-weight:600;font-size:13px;}
+  .tk-hero h1{margin:2px 0 0;font-size:34px;line-height:1.05;color:#fff;}
+  .tk-hero .tk-private{background:rgba(255,255,255,.14);color:#fff;border:0;margin-top:10px;}
+  .tk-hero .tk-export{background:#fff;color:#1a2744;border:0;border-radius:10px;padding:9px 16px;font-weight:700;display:inline-flex;gap:8px;align-items:center;width:auto;margin:0;}
+  .tk-stats{display:grid;grid-template-columns:repeat(4,1fr);margin-top:20px;border-top:1px solid rgba(255,255,255,.16);position:relative;}
+  .tk-stat{background:none;border:0;color:#fff;text-align:left;cursor:pointer;padding:14px 4px 14px 0;margin:0;width:auto;border-radius:0;}
+  .tk-stat+.tk-stat{padding-left:18px;border-left:1px solid rgba(255,255,255,.16);}
+  .tk-stat b{display:block;font-size:30px;line-height:1;font-weight:800;transition:color .15s;}
+  .tk-stat span{font-size:13px;opacity:.8;font-weight:600;}
+  .tk-stat:hover b{color:var(--honey,#f5b400);}.tk-stat.warn b{color:#ff9d8d;}
+  .tk-tabs{background:transparent;border-radius:0;padding:0;gap:2px;border-bottom:1px solid var(--border);margin:12px 0 16px;overflow-x:auto;}
+  .tk-tabs button{background:none;border:0;border-bottom:3px solid transparent;border-radius:0;margin:0 0 -1px;padding:11px 16px;font-weight:700;opacity:.7;width:auto;white-space:nowrap;}
+  .tk-tabs button:hover{opacity:1;background:none;}
+  .tk-tabs button.on{background:none;box-shadow:none;opacity:1;border-bottom-color:var(--teal-light,var(--teal));}
+  .bd-card{border-top-width:1px;border-left:4px solid var(--tc,#15803d);border-radius:14px;box-shadow:0 1px 2px rgba(20,30,50,.06),0 6px 18px rgba(20,30,50,.05);}
+  .bd-card.has-leaf{display:flex;gap:12px;align-items:flex-start;}
+  .bd-card .cb{min-width:0;flex:1;}
+  .leaf{flex:none;width:46px;text-align:center;border:1px solid var(--border);border-radius:10px;overflow:hidden;background:var(--surface-alt,rgba(100,116,139,.08));}
+  .leaf small{display:block;background:var(--lc,var(--teal));color:#fff;font-size:11px;font-weight:700;padding:1px 0;}
+  .leaf b{display:block;font-size:20px;line-height:1.25;font-weight:800;}
+  .bd-col{border-radius:16px;}
+  .tk-av{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;font-size:10px;font-weight:800;color:#fff;flex:none;}
+  .tm-mem span{display:inline-flex;align-items:center;gap:6px;padding:2px 10px 2px 3px;}
+  .tm-card{border-radius:14px;border-left-color:#6d28d9;box-shadow:0 1px 2px rgba(20,30,50,.06),0 6px 18px rgba(20,30,50,.05);}
+  #paneCal{display:grid;grid-template-columns:minmax(0,2fr) minmax(290px,1fr);gap:10px 18px;align-items:start;}
+  #paneCal .cal-bar{grid-column:1/-1;margin:0;}
+  #paneCal .cal-grid-wrap{grid-column:1;}
+  #paneCal #calNoDate{grid-column:1;margin:0;}
+  #paneCal #calDay{grid-column:2;grid-row:2 / span 2;position:sticky;top:12px;align-self:start;margin:0;}
+  .cal-grid{border-radius:16px;}
+  .cal-cell.today .cal-n{background:var(--honey,#f5b400);color:#1a2744;}
+  .cal-cell.sel{background:rgba(14,124,134,.1);}
+  .cal-filters label{background:var(--surface);border:1px solid var(--border);border-radius:99px;padding:4px 12px 4px 9px;}
+  .cal-nav h2{font-size:24px;}
+  @media (max-width:960px){#paneCal{grid-template-columns:minmax(0,1fr);}#paneCal #calDay{grid-column:1;grid-row:auto;position:static;}}
+  @media (max-width:640px){.tk-stats{grid-template-columns:repeat(2,1fr);}.tk-stat:nth-child(3){padding-left:0;border-left:0;}.tk-hero h1{font-size:28px;}}
 </style>
 
 <script src="vendor/xlsx-writer.js"></script>
@@ -577,13 +618,30 @@ function urgency(t, today) {
   return { pct, color, label, left };
 }
 
+const dayStr = (n) => new Date(dayNum(todayStr()) * 86400000 + n * 86400000).toISOString().slice(0, 10);
 function addTo(days) {
   const d = new Date(dayNum(todayStr()) * 86400000 + days * 86400000).toISOString().slice(0, 10);
   const el = document.getElementById("lgDue"); if (!el.value) el.value = d;
   document.getElementById("lgTitle").focus();
   document.getElementById("longForm").scrollIntoView({ block: "nearest", behavior: "smooth" });
 }
+const MON3 = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+function leafHtml(d, c) { if (!d) return ""; const m = +d.slice(5, 7) - 1; return `<div class="leaf" style="--lc:${c}"><small>${MON3[m]}</small><b>${+d.slice(8, 10)}</b></div>`; }
+const AV_COL = ["#0e7c86", "#6d28d9", "#b45309", "#be185d", "#2563eb", "#15803d"];
+function avHtml(id) { const p = PEOPLE.find(x => x.id === id); if (!p) return ""; let h = 0; for (const ch of p.id) h = (h * 31 + ch.charCodeAt(0)) % 6; return `<span class="tk-av" style="background:${AV_COL[h]}" aria-hidden="true">${escapeHtml(p.initials || "")}</span>`; }
+function renderStats() {
+  const today = todayStr(), wk = dayStr(7);
+  const mine = [...TASKS.filter(t => t.kind === "long"), ...ASSIGNED.filter(t => t.assigned_to === PROFILE.id)].filter(t => !t.done && t.due_date);
+  const od = mine.filter(t => t.due_date < today).length, soon = mine.filter(t => t.due_date >= today && t.due_date <= wk).length;
+  const setN = ASSIGNED.filter(t => t.assigned_to === PROFILE.id && !t.done).length;
+  const dl = TASKS.filter(t => t.kind === "daily" && t.task_date === today), dn = dl.filter(t => t.done).length;
+  const el = document.getElementById("tkStats"); if (!el) return;
+  el.innerHTML = [["Overdue", od, "long", od ? "warn" : ""], ["Due in 7 days", soon, "cal", ""], ["Set for me", setN, "set", ""], ["Done today", `${dn} of ${dl.length}`, "daily", ""]]
+    .map(([l, v, t, c]) => `<button type="button" class="tk-stat ${c}" onclick="showTab('${t}')"><b>${v}</b><span>${l}</span></button>`).join("");
+  document.getElementById("tkToday").textContent = new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "Europe/London" });
+}
 function render() {
+  renderStats();
   const today = todayStr();
   // long-term board: personal long-term tasks + open tasks set for me by a supervisor
   const open = TASKS.filter(t => t.kind === "long" && !t.done);
@@ -595,13 +653,13 @@ function render() {
     const left = u ? u.left : 999;
     const c = u ? u.color : "#64748b";
     (left < 0 ? cols.over : left <= 7 ? cols.week : cols.later).push({ t, html:
-      `<div class="bd-card" style="--tc:${c}">
+      `<div class="bd-card${t.due_date ? " has-leaf" : ""}" style="--tc:${c}">${leafHtml(t.due_date, c)}<div class="cb">
         <label class="bd-check"><input type="checkbox" aria-label="Mark complete" onchange="${own ? "toggle" : "toggleAssigned"}('${t.id}', this.checked)"><span class="bd-title">${escapeHtml(t.title)}</span></label>
         ${t.note ? `<div class="bd-note">${escapeHtml(t.note)}</div>` : ""}
         <div class="bd-meta">${chip(u)}${own ? ownChip() : `<span class="bd-chip" style="--cc:#6d28d9">Set by ${escapeHtml(t.by_name)}</span>${teamChip(t)}`}</div>
         ${t.due_date ? `<div class="bd-by">Due ${escapeHtml(fmtDate(t.due_date))}</div>` : ""}
         ${bar(u)}
-        ${own ? `<div class="bd-act"><button type="button" class="secondary" onclick="openEdit('${t.id}')">Edit</button><button type="button" class="secondary" onclick="del('${t.id}')">Delete</button></div>` : ""}</div>` });
+        ${own ? `<div class="bd-act"><button type="button" class="secondary" onclick="openEdit('${t.id}')">Edit</button><button type="button" class="secondary" onclick="del('${t.id}')">Delete</button></div>` : ""}</div></div>` });
   };
   open.forEach(t => lgCard(t, true)); setOpen.forEach(t => lgCard(t, false));
   const key = (x) => (x.t.due_date || "9999");
@@ -833,7 +891,7 @@ function renderTeams() {
   if (!CAN_SET()) return;
   document.getElementById("tmEmpty").style.display = TEAMS.length ? "none" : "";
   document.getElementById("tmList").innerHTML = TEAMS.map(t => `<div class="tm-card${TM && TM.id === t.id ? " on" : ""}"><h3>${escapeHtml(t.name)} <span class="small">(${t.member_ids.length} ${t.member_ids.length === 1 ? "person" : "people"})</span></h3>
-    <div class="tm-mem">${t.member_ids.map(id => `<span>${escapeHtml(nameOf(id))}</span>`).join("") || '<span class="small">No members yet</span>'}</div>
+    <div class="tm-mem">${t.member_ids.map(id => `<span>${avHtml(id)}${escapeHtml(nameOf(id))}</span>`).join("") || '<span class="small">No members yet</span>'}</div>
     <div class="bd-act"><button type="button" class="secondary" onclick="tmEdit('${t.id}')">Edit members</button><button type="button" class="secondary" onclick="tmSetFor('${t.id}')">Set a task for this team</button></div></div>`).join("");
   document.getElementById("tmEdit").style.display = TM ? "" : "none";
   if (TM) tmDraw();
