@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self' https://*.supabase.co; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none';">
+<title>Audit Trail — Pharmacy Portal</title>
+<script>
+// Applies the last-known colour theme/mode (cached by applyTheme()/
+// applyColorMode() in shared.js) before first paint, so a user who
+// picked Dark or Inverted doesn't see a flash of the light page while
+// their profile loads. The profile itself (fetched in requireAuth())
+// remains the source of truth and corrects this on every page load.
+(function(){try{var m=localStorage.getItem('lm_color_mode'),t=localStorage.getItem('lm_theme');if(m)document.documentElement.setAttribute('data-color-mode',m);if(t)document.documentElement.setAttribute('data-theme',t);}catch(e){}})();
+</script>
+<link rel="stylesheet" href="shared.css?v=202611132100">
+<script src="vendor/supabase-js-2.45.4.min.js"></script>
+<style>
+  .au-bar{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center;margin:8px 0;}
+  .au-tools{display:flex;gap:8px;flex-wrap:wrap;align-items:center;}
+  .au-chips{display:flex;gap:6px;flex-wrap:wrap;}
+  .au-chips button{width:auto;margin:0;padding:4px 14px;font-size:13px;border-radius:999px;background:var(--surface);border:1px solid var(--border);color:inherit;cursor:pointer;}
+  .au-chips button.on{background:var(--teal);border-color:var(--teal);color:#fff;font-weight:800;}
+  .au-day h3{margin:16px 0 8px;font-size:15px;}
+  .au-line{border-left:3px solid var(--border);margin-left:6px;padding-left:18px;display:flex;flex-direction:column;gap:12px;}
+  .au-ev{position:relative;}
+  .au-ev:before{content:"";position:absolute;left:-26px;top:5px;width:11px;height:11px;border-radius:50%;background:var(--ec,#64748b);border:2px solid var(--surface);}
+  .au-n{font-size:13px;opacity:.85;overflow-wrap:anywhere;}
+</style>
+</head>
+<body>
+<div class="topbar" id="topbar"></div>
+<div class="wrap">
+  <div class="card">
+    <h1>Audit Trail</h1>
+    <p class="small">Every create, approve, reject, edit, unapprove, delete, and admin action is logged here permanently.</p>
+    <div class="au-bar">
+      <div class="au-chips" id="auCats" role="group" aria-label="Category">
+        <button type="button" class="on" data-c="">All actions</button><button type="button" data-c="leave">Leave</button><button type="button" data-c="users">Users</button><button type="button" data-c="settings">Settings</button><button type="button" data-c="oncall">On-call</button><button type="button" data-c="swaps">On-call swaps table</button><button type="button" data-c="team">Huddle &amp; links</button>
+      </div>
+      <div class="au-tools">
+        <input type="search" id="auSearch" placeholder="Search who or note…" aria-label="Search" style="margin:0;width:200px;">
+        <select id="auRange" aria-label="Date range" style="width:auto;margin:0;" onchange="load()"><option value="1">Last 24 hours</option><option value="7" selected>Last 7 days</option><option value="30">Last 30 days</option><option value="">All time</option></select>
+      <select id="actionFilter" style="width:auto;max-width:240px;margin:0;" onchange="load()">
+        <option value="">Any action</option>
+        <option value="create_leave">Create leave</option>
+        <option value="approve">Approve</option>
+        <option value="reject">Reject</option>
+        <option value="edit">Edit</option>
+        <option value="amend_leave_ranges">Amend leave times</option>
+        <option value="unapprove">Unapprove</option>
+        <option value="delete">Delete</option>
+        <option value="import_historical_leave">Import historical leave</option>
+        <option value="create_user">Create user</option>
+        <option value="deactivate_user">Deactivate user</option>
+        <option value="reactivate_user">Reactivate user</option>
+        <option value="reset_password">Reset password</option>
+        <option value="send_invitation">Send invitation email</option>
+        <option value="set_user_email">Email address set / changed / removed</option>
+        <option value="password_reset_requested">Password reset requested (by email)</option>
+        <option value="password_reset_completed">Password reset completed (by email)</option>
+        <option value="invite_users">Bulk invitations sent</option>
+        <option value="accept_invitation">Invitation accepted</option>
+        <option value="revoke_invitation">Invitation revoked</option>
+        <option value="set_user_site">Set user site</option>
+        <option value="set_user_display_name">Set display name</option>
+        <option value="set_restricted_day">Set restricted day</option>
+        <option value="remove_restricted_day">Remove restricted day</option>
+        <option value="hide_user">Hide user</option>
+        <option value="unhide_user">Unhide user</option>
+        <option value="delete_user">Delete user</option>
+        <option value="set_rota_complete">Set rota complete</option>
+        <option value="set_dsr_complete">Set DSR complete</option>
+        <option value="set_capacity_threshold">Set capacity threshold</option>
+        <option value="set_capacity_override">Set capacity override</option>
+        <option value="remove_capacity_override">Remove capacity override</option>
+        <option value="set_bank_holiday">Set bank holiday</option>
+        <option value="remove_bank_holiday">Remove bank holiday</option>
+        <option value="clear_audit_log">Clear audit log</option>
+        <option value="set_easter_egg">Easter egg switched on/off or code changed</option>
+        <option value="reset_app_data">Reset app data</option>
+        <option value="reset_oncall_rota">Reset on-call rota</option>
+        <option value="set_oncall_eligibility">Set on-call eligibility</option>
+        <option value="set_oncall_swap_mode">Set swap approval mode</option>
+        <option value="set_oncall_assignment">Set on-call assignment</option>
+        <option value="clear_oncall_assignment">Clear on-call assignment</option>
+        <option value="bulk_set_oncall_assignments">Bulk-fill on-call assignments</option>
+        <option value="annotate_oncall_assignments">Annotate on-call shifts</option>
+        <option value="request_oncall_swap">Request on-call swap</option>
+        <option value="accept_oncall_swap">Accept on-call swap</option>
+        <option value="decline_oncall_swap">Decline on-call swap</option>
+        <option value="cancel_oncall_swap">Cancel on-call swap</option>
+        <option value="apply_oncall_swap">Apply on-call swap</option>
+        <option value="approve_oncall_swap">Approve on-call swap</option>
+        <option value="reject_oncall_swap">Reject on-call swap</option>
+        <option value="oncall_unlock">On-call editing unlocked</option>
+        <option value="clear_oncall_swap_log">On-call swap log cleared (system reset)</option>
+        <option value="clear_oncall_audit_trail">On-call audit trail cleared (system reset)</option>
+        <option value="set_oncall_bank_holiday">Set on-call bank holiday</option>
+        <option value="remove_oncall_bank_holiday">Remove on-call bank holiday</option>
+        <option value="create_oncall_rota_period">Create rota period</option>
+        <option value="archive_oncall_rota_period">Archive rota period</option>
+        <option value="reopen_oncall_rota_period">Reopen rota period</option>
+        <option value="create_huddle_post">Create huddle post</option>
+        <option value="edit_huddle_post">Edit huddle post</option>
+        <option value="pin_huddle_post">Pin huddle post</option>
+        <option value="unpin_huddle_post">Unpin huddle post</option>
+        <option value="delete_huddle_post">Delete huddle post</option>
+        <option value="create_quick_link">Create quick link</option>
+        <option value="update_quick_link">Update quick link</option>
+        <option value="delete_quick_link">Delete quick link</option>
+      </select>
+        <button type="button" class="secondary" style="width:auto;margin:0;" onclick="exportCsv()">Export filtered</button>
+      </div>
+    </div>
+    <div id="msg"></div>
+    <p class="small" id="auCount"></p>
+    <div id="auTimeline" class="au-tl"></div>
+    <div id="swapsPanel" style="display:none;"></div>
+  </div>
+
+  <div class="card" id="clearLogsCard" style="display:none;">
+    <h2>Clear all logs</h2>
+    <p class="small">Developer only. Permanently deletes every entry in the audit trail below. This cannot be undone.</p>
+    <button class="danger" onclick="openClearLogsModal()">Clear All Logs</button>
+  </div>
+</div>
+
+<!-- Clear-all-logs confirmation modal -->
+<div class="overlay" id="clearLogsOverlay" style="display:none;">
+  <div class="modal">
+    <h3>Confirm: Clear All Logs</h3>
+    <p class="small">This permanently deletes every existing audit log entry — there is no way to undo this. Enter your password to confirm.</p>
+    <div id="clearLogsMsg"></div>
+    <form id="clearLogsForm">
+      <label>Password</label>
+      <input type="password" id="clearLogsPassword" required autocomplete="current-password">
+      <div class="modal-actions">
+        <button type="button" class="secondary" onclick="closeClearLogsModal()">Cancel</button>
+        <button type="submit" class="danger" id="clearLogsSubmitBtn">Permanently clear logs</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script src="shared.js?v=202612021800"></script>
+<script src="oncall-swaps.js"></script>
+<script>
+let PROFILE = null;
+let PROFILES = [];
+
+(async () => {
+  PROFILE = await requireAuth(["superuser","developer","pharmacy_admin"]);
+  if (!PROFILE) return;
+  if (isDeveloper(PROFILE)) document.getElementById("clearLogsCard").style.display = "";
+  const { data } = await sb.from("profiles").select("id, full_name, initials");
+  PROFILES = data || [];
+  await load();
+})();
+
+function nameFor(id) {
+  const p = PROFILES.find(x => x.id === id);
+  return p ? `${p.full_name} (${p.initials})` : (id ? id.slice(0, 8) : "system");
+}
+
+const AU_CATS = {
+  leave: a => ["create_leave", "approve", "reject", "edit", "amend_leave_ranges", "unapprove", "delete", "import_historical_leave"].includes(a),
+  users: a => /user|invit|password/.test(a) && !a.includes("oncall"),
+  settings: a => /restricted_day|capacity|bank_holiday|rota_complete|dsr_complete|easter_egg|reset_app_data|clear_audit_log/.test(a) && !a.includes("oncall"),
+  oncall: a => a.includes("oncall"),
+  swaps: a => false,
+  team: a => /huddle|quick_link/.test(a),
+};
+let AU_ROWS = [], AU_CAT = "", AU_SHOWN = [];
+const AU_COLOR = { leave: "#0f7d8a", users: "#b45309", settings: "#6a1b9a", oncall: "#15803d", team: "#2563eb" };
+const auCat = (a) => Object.keys(AU_CATS).find(k => AU_CATS[k](a)) || "settings";
+const auLabel = (a) => a.replace(/_/g, " ").replace(/^./, c => c.toUpperCase());
+document.getElementById("auCats").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-c]"); if (!b) return;
+  AU_CAT = b.dataset.c; document.querySelectorAll("#auCats button").forEach(x => x.classList.toggle("on", x === b));
+  const sw = AU_CAT === "swaps";
+  document.getElementById("swapsPanel").style.display = sw ? "" : "none";
+  document.getElementById("auTimeline").style.display = sw ? "none" : "";
+  document.querySelector(".au-tools").style.display = sw ? "none" : "";
+  document.getElementById("auCount").style.display = sw ? "none" : "";
+  if (sw) { OncallSwaps.mount(document.getElementById("swapsPanel"), PROFILES); return; }
+  renderAudit();
+});
+document.getElementById("auSearch").addEventListener("input", () => renderAudit());
+
+async function load() {
+  let q = sb.from("audit_log").select("*").order("created_at", { ascending: false }).limit(500);
+  const filter = document.getElementById("actionFilter").value;
+  if (filter) q = q.eq("action", filter);
+  const days = document.getElementById("auRange").value;
+  if (days) q = q.gte("created_at", new Date(Date.now() - Number(days) * 86400000).toISOString());
+  const { data, error } = await q;
+  if (error) { showMsg(document.getElementById("msg"), error.message, "error"); return; }
+  AU_ROWS = data || [];
+  renderAudit();
+}
+
+function renderAudit() {
+  const term = document.getElementById("auSearch").value.trim().toLowerCase();
+  AU_SHOWN = AU_ROWS.filter(a => (!AU_CAT || AU_CATS[AU_CAT](a.action)) &&
+    (!term || (nameFor(a.actor_id) + " " + (a.target_user_id ? nameFor(a.target_user_id) : "") + " " + (a.note || "") + " " + a.action).toLowerCase().includes(term)));
+  document.getElementById("auCount").textContent = `${AU_SHOWN.length} entr${AU_SHOWN.length === 1 ? "y" : "ies"}` + (AU_ROWS.length >= 500 ? " (latest 500 loaded — narrow the date range for older entries)" : "");
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: "Europe/London" });
+  const yest = new Date(Date.now() - 86400000).toLocaleDateString("en-CA", { timeZone: "Europe/London" });
+  const groups = new Map();
+  AU_SHOWN.forEach(a => {
+    const d = new Date(a.created_at).toLocaleDateString("en-CA", { timeZone: "Europe/London" });
+    (groups.get(d) || groups.set(d, []).get(d)).push(a);
+  });
+  document.getElementById("auTimeline").innerHTML = [...groups.entries()].map(([d, arr]) => `
+    <div class="au-day"><h3>${d === today ? "Today" : d === yest ? "Yesterday" : escapeHtml(fmtDate(d))}</h3>
+      <div class="au-line">${arr.map(a => `<div class="au-ev" style="--ec:${AU_COLOR[auCat(a.action)] || "#64748b"}">
+        <div class="au-t"><strong>${escapeHtml(nameFor(a.actor_id))}</strong> <span class="badge study" style="background:var(--ec)">${escapeHtml(auLabel(a.action))}</span>${a.target_user_id ? ` &rarr; ${escapeHtml(nameFor(a.target_user_id))}` : ""}</div>
+        ${a.note ? `<div class="au-n">${escapeHtml(a.note)}</div>` : ""}
+        <div class="small">${escapeHtml(fmtDateTime(a.created_at))}</div></div>`).join("")}</div></div>`).join("") || '<p class="small">No entries match.</p>';
+}
+
+function exportCsv() {
+  const q = (v) => `"${String(v == null ? "" : v).replace(/"/g, '""').replace(/^([=+\-@])/, "'$1")}"`;
+  const lines = [["When", "Action", "Actor", "Person affected", "Note"].map(q).join(",")].concat(
+    AU_SHOWN.map(a => [a.created_at, a.action, nameFor(a.actor_id), a.target_user_id ? nameFor(a.target_user_id) : "", a.note || ""].map(q).join(",")));
+  const blob = new Blob([lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
+  const url = URL.createObjectURL(blob), el = document.createElement("a");
+  el.href = url; el.download = `audit-${new Date().toISOString().slice(0, 10)}.csv`; document.body.appendChild(el); el.click(); el.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/* ---------------- Clear all logs (Developer only) ---------------- */
+function openClearLogsModal() {
+  document.getElementById("clearLogsMsg").innerHTML = "";
+  document.getElementById("clearLogsPassword").value = "";
+  document.getElementById("clearLogsOverlay").style.display = "flex";
+}
+function closeClearLogsModal() { document.getElementById("clearLogsOverlay").style.display = "none"; }
+
+document.getElementById("clearLogsForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const msg = document.getElementById("clearLogsMsg");
+  const btn = document.getElementById("clearLogsSubmitBtn");
+  const password = document.getElementById("clearLogsPassword").value;
+
+  btn.disabled = true; btn.textContent = "Verifying password…";
+  try {
+    // Re-authenticate against the CURRENT account's own email as a
+    // second factor beyond just already being signed in, before this
+    // irreversible action is allowed to proceed.
+    const session = await getSession();
+    const { error: authErr } = await sb.auth.signInWithPassword({
+      email: session.user.email, password,
+    });
+    if (authErr) {
+      showMsg(msg, "Incorrect password.", "error");
+      return;
+    }
+
+    btn.textContent = "Clearing…";
+    const { error } = await sb.rpc("clear_audit_log");
+    if (error) throw error;
+
+    closeClearLogsModal();
+    document.getElementById("actionFilter").value = "";
+    await load();
+  } catch (err) {
+    showMsg(msg, err.message || "Could not clear logs.", "error");
+  } finally {
+    btn.disabled = false; btn.textContent = "Permanently clear logs";
+  }
+});
+</script>
+</body>
+</html>

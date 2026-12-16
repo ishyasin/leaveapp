@@ -1,0 +1,1615 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self' https://*.supabase.co; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none';">
+<title>Calendar — Pharmacy Portal</title>
+<script>
+// Applies the last-known colour theme/mode (cached by applyTheme()/
+// applyColorMode() in shared.js) before first paint, so a user who
+// picked Dark or Inverted doesn't see a flash of the light page while
+// their profile loads. The profile itself (fetched in requireAuth())
+// remains the source of truth and corrects this on every page load.
+(function(){try{var m=localStorage.getItem('lm_color_mode'),t=localStorage.getItem('lm_theme');if(m)document.documentElement.setAttribute('data-color-mode',m);if(t)document.documentElement.setAttribute('data-theme',t);}catch(e){}})();
+</script>
+<link rel="stylesheet" href="shared.css?v=202611132100">
+<script src="vendor/supabase-js-2.45.4.min.js"></script>
+<style>
+  .off-today{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:2px 0 12px;padding:8px 12px;border:1px solid var(--border);border-radius:10px;background:var(--surface-alt,rgba(100,116,139,.08));font-size:13px;}
+  .off-chip{display:inline-flex;align-items:center;gap:6px;background:var(--surface);border:1px solid var(--border);border-radius:999px;padding:2px 10px 2px 3px;font-weight:700;}
+  .off-chip i{font-style:normal;display:inline-flex;width:22px;height:22px;border-radius:50%;background:var(--teal);color:#fff;font-size:10px;font-weight:800;align-items:center;justify-content:center;}
+  .off-chip small{font-weight:600;opacity:.7;}
+.deeplink-flash{outline:3px solid #e7a800;outline-offset:-3px;animation:dlFlash 1s ease-in-out 3;}
+@keyframes dlFlash{50%{box-shadow:0 0 0 6px rgba(231,168,0,.45);}}
+@media (prefers-reduced-motion:reduce){.deeplink-flash{animation:none;}}
+</style>
+</head>
+<body>
+<div class="topbar" id="topbar"></div>
+<div class="wrap">
+
+  <div class="card">
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+      <div class="year-nav">
+        <button onclick="changeYear(-1)">&larr;</button>
+        <strong id="yearLabel"></strong>
+        <button onclick="changeYear(1)">&rarr;</button>
+      </div>
+      <div class="tabs" id="siteViewTabs" style="margin:0;"></div>
+      <label id="showDeletedWrap" class="small" style="display:none;align-items:center;gap:6px;cursor:pointer;">
+        <input type="checkbox" id="showDeleted" onchange="toggleShowDeleted(this.checked)"> Show deleted users
+      </label>
+      <button class="primary" onclick="openRequestModal()">+ Request Leave</button>
+    </div>
+    <div class="tabs" id="monthTabs"></div>
+    <div class="legend">
+      <span><i style="background:#e6a900"></i> Pending</span>
+      <span><i style="background:#1f9d55"></i> Approved</span>
+      <span><i style="background:#c0392b"></i> Rejected</span>
+      <span><i style="background:#2563eb"></i> Study leave</span>
+      <span><i style="background:#d9baf0;border:1px solid #ccc"></i> TOIL (pending)</span>
+      <span><i style="background:#6a1b9a"></i> TOIL (approved)</span>
+      <span><i style="background:#e7e7e7;border:1px solid #ccc"></i> Weekend</span>
+      <span><i style="background:#d7f4d7;border:1px solid #ccc"></i> Bank holiday</span>
+    </div>
+    <p class="small" style="margin:8px 0 0;">Tip: hold <strong>Ctrl</strong> and click day numbers to select multiple days at a time</p>
+    <p class="small" id="bulkTip" style="margin:4px 0 0;">Tip: hold <strong>Ctrl</strong> and click a pending leave tile to select several at once — your own get a "Cancel selected" option; a Lead Pharmacist/Clinical Team Lead reviewing someone else's also gets "Approve/Reject selected".</p>
+  </div>
+
+  <div class="card" id="siteCard-worthing">
+    <div class="site-heading-row">
+      <h3 class="site-heading">Worthing Hospital</h3>
+      <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;">
+        <span id="selectionAction-worthing"></span>
+        <div class="month-status-controls" id="statusControls-worthing"></div>
+      </div>
+    </div>
+    <div class="off-today" id="offToday-worthing"></div>
+    <div id="banners-worthing"></div>
+    <table class="cal-grid" id="calGrid-worthing"></table>
+  </div>
+
+  <div class="card" id="siteCard-st_richards">
+    <div class="site-heading-row">
+      <h3 class="site-heading">St Richard's Hospital</h3>
+      <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;">
+        <span id="selectionAction-st_richards"></span>
+        <div class="month-status-controls" id="statusControls-st_richards"></div>
+      </div>
+    </div>
+    <div class="off-today" id="offToday-st_richards"></div>
+    <div id="banners-st_richards"></div>
+    <table class="cal-grid" id="calGrid-st_richards"></table>
+  </div>
+
+</div>
+
+<!-- Request Leave modal -->
+<div class="overlay" id="reqOverlay" style="display:none;">
+  <div class="modal modal-wide">
+    <h3>Request Leave</h3>
+    <div id="reqMsg"></div>
+    <form id="reqForm">
+      <div id="userPickerWrap" style="display:none;">
+        <label>For</label>
+        <select id="reqUser"></select>
+      </div>
+      <label id="reqDateRangeLabel">Date(s)</label>
+      <input type="hidden" id="reqStartDate">
+      <input type="hidden" id="reqEndDate">
+      <div id="reqCalendarWrap">
+        <div id="reqCalendarPicker" style="border:1px solid var(--border);border-radius:8px;padding:10px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
+            <button type="button" class="secondary" onclick="reqCalNav(-1)" style="padding:2px 10px;" aria-label="Previous month">&#8249;</button>
+            <strong id="reqCalMonthLabel"></strong>
+            <button type="button" class="secondary" onclick="reqCalNav(1)" style="padding:2px 10px;" aria-label="Next month">&#8250;</button>
+          </div>
+          <div id="reqCalGrid" style="display:grid;grid-template-columns:repeat(7,1fr);gap:3px;text-align:center;font-size:12px;"></div>
+        </div>
+        <p class="small" id="reqCalSelectedLabel" style="margin:6px 0 0;font-weight:700;"></p>
+        <p class="small" style="margin:2px 0 0;">Click a day to start a selection; click a second day to select the range between them (or the same day again for just that one day). Weekends inside a range are skipped automatically — a tile is only ever created for weekdays.</p>
+      </div>
+      <p class="small" style="margin:2px 0 0;display:none;font-weight:700;" id="reqExactDatesNote"></p>
+      <label>Leave type</label>
+      <select id="reqType">
+        <option value="annual">Annual Leave</option>
+        <option value="toil">TOIL</option>
+        <option value="study_leave" id="studyOption">Study Leave</option>
+      </select>
+
+      <div id="annualWrap" style="display:none;">
+        <label>Annual Leave</label>
+        <select id="annualKind">
+          <option value="full_day">Full day</option>
+          <option value="part_day">Part day</option>
+        </select>
+        <div id="annualPartWrap" style="display:none;">
+          <label>Time(s)</label>
+          <p class="small" style="margin:2px 0 6px;">Click a start point on the dial, then click again for the end — repeat for as many separate time ranges as needed. Edit or remove any range in the list below.</p>
+          <div id="annualRangePicker"></div>
+        </div>
+      </div>
+
+      <div id="toilWrap" style="display:none;">
+        <label>TOIL</label>
+        <select id="toilKind">
+          <option value="toil_full_day">Full day</option>
+          <option value="part_day">Part day</option>
+        </select>
+        <div id="toilPartWrap" style="display:none;">
+          <label>Time(s)</label>
+          <p class="small" style="margin:2px 0 6px;">Click a start point on the dial, then click again for the end — repeat for as many separate time ranges as needed (e.g. 08:00–10:00 and 16:00–18:00 in the same request). Edit or remove any range in the list below.</p>
+          <div id="toilRangePicker"></div>
+        </div>
+      </div>
+
+      <div id="studyWrap" style="display:none;">
+        <label>Study leave</label>
+        <select id="studyKind">
+          <option value="full_day">Full day</option>
+          <option value="part_day">Part day</option>
+        </select>
+        <div id="studyPartWrap" style="display:none;">
+          <label>Time(s)</label>
+          <p class="small" style="margin:2px 0 6px;">Click a start point on the dial, then click again for the end — repeat for as many separate time ranges as needed. Edit or remove any range in the list below.</p>
+          <div id="studyRangePicker"></div>
+        </div>
+      </div>
+
+      <div class="modal-actions">
+        <button type="button" class="secondary" onclick="closeRequestModal()">Cancel</button>
+        <button type="submit" class="primary" id="reqSubmitBtn">Submit request</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Bulk approve/reject toolbar — Ctrl/Cmd+click a pending tile to select it -->
+<div id="bulkActionBar" style="display:none;position:fixed;bottom:0;left:0;right:0;background:var(--navy);color:#fff;padding:12px 20px;align-items:center;justify-content:center;gap:14px;z-index:60;box-shadow:0 -2px 10px rgba(0,0,0,.2);flex-wrap:wrap;">
+  <span id="bulkCount" style="font-weight:700;"></span>
+  <button type="button" class="primary" id="bulkApproveBtn" onclick="bulkApprove()">Approve selected</button>
+  <button type="button" class="danger" id="bulkRejectBtn" onclick="bulkReject()">Reject selected</button>
+  <button type="button" class="danger" id="bulkCancelBtn" onclick="bulkCancelOwn()">Cancel selected</button>
+  <button type="button" class="secondary" onclick="bulkClearSelection()">Clear selection</button>
+</div>
+
+<!-- Split Full Day: Annual Leave + TOIL modal -->
+<div class="overlay" id="splitLeaveOverlay" style="display:none;">
+  <div class="modal modal-wide">
+    <h3>Split: Annual Leave + TOIL</h3>
+    <p class="small">For when this person doesn't have enough annual leave to cover the whole day — mark exactly which hours are annual leave and which are TOIL. This approves the request as a split day; the date and person stay the same.</p>
+    <div id="splitLeaveMsg"></div>
+
+    <label>Annual leave hours</label>
+    <div id="splitAlPicker"></div>
+
+    <label style="margin-top:10px;">TOIL hours</label>
+    <div id="splitToilPicker"></div>
+
+    <label>Note for the audit trail (required)</label>
+    <input type="text" id="splitLeaveNote" placeholder="e.g. Not enough AL left this year — 3h AL, rest TOIL">
+    <div class="modal-actions">
+      <button type="button" class="secondary" onclick="closeSplitLeaveModal()">Cancel</button>
+      <button type="button" class="primary" id="splitLeaveSaveBtn" onclick="saveSplitLeave()">Approve split</button>
+    </div>
+  </div>
+</div>
+
+<!-- Amend TOIL times modal -->
+<div class="overlay" id="amendToilOverlay" style="display:none;">
+  <div class="modal modal-wide">
+    <h3 id="amendToilTitle">Amend times</h3>
+    <p class="small">Correcting a mistyped time — the date and leave type stay the same. What was originally requested stays on record alongside the amended times.</p>
+    <div id="amendToilMsg"></div>
+    <div id="amendToilPicker"></div>
+    <label>Note for the audit trail (optional)</label>
+    <input type="text" id="amendToilNote">
+    <div class="modal-actions">
+      <button type="button" class="secondary" onclick="closeAmendToilModal()">Cancel</button>
+      <button type="button" class="primary" id="amendToilSaveBtn" onclick="saveAmendToilRanges()">Save</button>
+    </div>
+  </div>
+</div>
+
+<!-- Detail modal -->
+<div class="overlay" id="detOverlay" style="display:none;">
+  <div class="modal">
+    <h3>Leave details</h3>
+    <div id="detMsg"></div>
+    <div id="detBody"></div>
+    <div class="modal-actions">
+      <button type="button" class="secondary" onclick="closeDetailModal()">Close</button>
+    </div>
+  </div>
+</div>
+
+<script src="shared.js?v=202612021800"></script>
+<script>
+let PROFILE = null;
+let PROFILES = [];
+let VIEW_YEAR = new Date().getFullYear();
+let VIEW_MONTH = new Date().getMonth(); // 0-indexed
+let HOLIDAYS = {};            // 'YYYY-MM-DD' -> name
+let RESTRICTED = {};          // site -> { 'YYYY-MM-DD' -> {label, color} }
+let ALL_REQUESTS = [];        // everything returned for this month, before the deleted-user filter
+let REQUESTS = [];            // this month's leave_requests
+let NOTED_IDS = new Set();    // leave ids with an approver note (approvers only — RLS returns nothing to anyone else)
+let SITE_THRESHOLD = {};      // site -> capacity threshold
+let CAPACITY_OVERRIDES = {};  // site -> Set of 'YYYY-MM-DD' forced red
+let MONTH_STATUS = {};        // site -> month_status row
+let BULK_SELECTED = new Set(); // pending leave_request ids, Ctrl+click-selected for bulk approve/reject
+
+(async () => {
+  PROFILE = await requireAuth(["pharmacist","lead_pharmacist","superuser","developer","pharmacy_admin"]);
+  if (!PROFILE) return;
+  if (isReadOnlyRole(PROFILE)) { const rb = document.querySelector('button[onclick="openRequestModal()"]'); if (rb) rb.style.display = "none"; }
+  await loadProfiles();
+  // Deep link from the dashboard: calendar.html?date=YYYY-MM-DD opens that month and highlights the day.
+  const DEEP = (new URLSearchParams(location.search).get("date") || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (DEEP) { VIEW_YEAR = +DEEP[1]; VIEW_MONTH = +DEEP[2] - 1; }
+  initSiteView();
+  buildMonthTabs();
+  document.getElementById("studyOption").style.display = "";
+  await refreshCalendar();
+  scrollToTop();
+  if (DEEP) {
+    const cell = [...document.querySelectorAll("td.daynum[data-day]")].find(td => +td.dataset.day === +DEEP[3] && td.offsetParent !== null);
+    if (cell) {
+      cell.scrollIntoView({ block: "center", inline: "center" });
+      cell.classList.add("deeplink-flash");
+      setTimeout(() => cell.classList.remove("deeplink-flash"), 3500);
+    }
+  }
+})();
+
+// The page always opens at the top; people scroll down to the calendars
+// themselves. (It used to auto-scroll to today's column.)
+function scrollToTop() {
+  try { history.scrollRestoration = "manual"; } catch (e) {}
+  window.scrollTo(0, 0);
+  requestAnimationFrame(() => window.scrollTo(0, 0));
+}
+
+async function loadProfiles() {
+  // A plain Pharmacist only gets their own full row from the base
+  // profiles table now (see profiles_select in schema.sql) — this RPC
+  // is what everyone uses to see names/initials for rendering other
+  // people's tiles on the calendar. It's a function rather than a
+  // plain view specifically because a view would bypass RLS (running
+  // with its owner's privileges) and keep working for a deactivated
+  // user whose JWT hasn't expired yet — the function re-checks
+  // current_profile_id() itself before returning anything.
+  const { data } = await sb.rpc("get_profile_directory");
+  PROFILES = (data || []).slice().sort((a, b) => a.full_name.localeCompare(b.full_name));
+  const sel = document.getElementById("reqUser");
+  sel.innerHTML = PROFILES.filter(p => p.active).map(p =>
+    `<option value="${p.id}">${escapeHtml(p.full_name)} (${escapeHtml(p.initials)})</option>`).join("");
+}
+
+function profileById(id) { return PROFILES.find(p => p.id === id); }
+
+// Deleted users (anonymised by Admin > Delete) are hidden from everyone
+// except Clinical Team Leads, Developers and Pharmacy Admins, who can
+// switch them on. Their tiles show only "N/A" (hover: "Deleted user").
+let SHOW_DELETED = false;
+function canSeeDeleted() { return isSuperuserPlus(PROFILE) || isPharmacyAdmin(PROFILE); }
+function isDeletedUserId(id) { const p = profileById(id); return !!(p && p.deleted_by_developer); }
+function toggleShowDeleted(on) {
+  SHOW_DELETED = !!on;
+  REQUESTS = ALL_REQUESTS.filter(r => SHOW_DELETED || !isDeletedUserId(r.user_id));
+  renderGrid();
+}
+// Site membership for a LEAVE REQUEST uses the snapshot taken when it
+// was created (snapshot_primary_site/snapshot_cross_site), not the
+// person's current profile — so changing someone's site assignment
+// only affects requests made from that point on, never past ones.
+function requestInSite(r, site) {
+  return r.snapshot_primary_site === site || r.snapshot_cross_site === true;
+}
+
+function leaveCategoryLabel(r) {
+  const prefix = r.requested_by && r.requested_by !== r.user_id ? "Allocated " : "";
+  if (r.leave_type === "study_leave") return `${prefix}Study Leave`;
+  if (r.leave_type.startsWith("toil")) return `${prefix}TOIL`;
+  return `${prefix}Annual Leave`;
+}
+
+// Used for both the hover tooltip and the click-through detail modal —
+// always leads with the category (Annual Leave / TOIL / Study Leave)
+// so it's clear at a glance, with TOIL's chosen time range(s)
+// appended for the extra detail that actually varies.
+function leaveTypeLine(r) {
+  const category = leaveCategoryLabel(r);
+  if (r.leave_type === "toil_full_day") return `${category} — Full day`;
+  if (r.leave_type === "toil_part_day") {
+    const ranges = formatToilRanges(r.toil_ranges);
+    return `${category} — Part day${ranges ? ` (${ranges})` : ""}`;
+  }
+  if (r.leave_type === "full_day_split") {
+    const al = formatToilRanges(r.annual_leave_ranges);
+    const toil = formatToilRanges(r.toil_ranges);
+    return `${category} — Split with TOIL${al ? ` (AL: ${al}` : ""}${toil ? `; TOIL: ${toil})` : al ? ")" : ""}`;
+  }
+  if (r.leave_type === "study_leave" && r.study_ranges && r.study_ranges.length) {
+    return `${category} — Part day (${formatToilRanges(r.study_ranges)})`;
+  }
+  if (r.leave_type === "annual_part_day") {
+    const ranges = formatToilRanges(r.annual_leave_ranges);
+    return `${category} — Part day${ranges ? ` (${ranges})` : ""}`;
+  }
+  if (r.leave_type === "full_day") return `${category} — Full day`;
+  return category;
+}
+
+// Same requested-by visibility rule as the detail modal: plain
+// Pharmacists don't see who/when it was requested unless it's already
+// been approved or rejected — everyone sees the approve/reject line.
+function tileTooltip(r, ownerProfile, stacked) {
+  const lines = [];
+  lines.push(ownerProfile ? ownerProfile.full_name : "Unknown");
+  lines.push(`${leaveTypeLine(r)} — ${fmtDate(r.leave_date)}`);
+  const amendNote = rangesAmendmentNote(r);
+  if (amendNote) lines.push(amendNote);
+  if (stacked) {
+    lines.push("Additional request — this person has another live request for the same date.");
+  }
+  if (afterLastDay(r)) lines.push(`Greyed out — after their last working day (${fmtDate(ownerProfile.suspended_last_day)}).`);
+
+  // Allocated leave always shows who allocated it and when, even to a
+  // plain Pharmacist looking at their own tile — that transparency
+  // matters more here than the general rule below it that otherwise
+  // hides request/audit timing from plain Pharmacists.
+  const isAllocated = r.requested_by && r.requested_by !== r.user_id;
+  const showRequestAudit = PROFILE.role !== "pharmacist" || isAllocated;
+  if (showRequestAudit) {
+    if (isAllocated) {
+      const requester = profileById(r.requested_by);
+      lines.push(`Allocated by: ${requester ? requester.full_name : "Unknown"} on ${fmtDateTime(r.requested_at)}`);
+    } else {
+      lines.push(`Requested: ${fmtDateTime(r.requested_at)}`);
+    }
+  }
+
+  if (r.status === "pending") {
+    lines.push("Status: Pending");
+  } else {
+    const approver = r.approved_by ? profileById(r.approved_by) : null;
+    const verb = r.status === "rejected" ? "Rejected" : "Approved";
+    lines.push(`${verb}: ${fmtDateTime(r.approved_at)}${approver ? " by " + approver.full_name : ""}`);
+    if (r.status === "rejected" && r.rejected_reason) {
+      lines.push(`Reason: ${r.rejected_reason}`);
+    }
+  }
+
+  return lines.join("\n");
+}
+
+function buildMonthTabs() {
+  document.getElementById("yearLabel").textContent = VIEW_YEAR;
+  const tabs = document.getElementById("monthTabs");
+  tabs.innerHTML = MONTH_NAMES.map((m, idx) =>
+    `<button class="${idx===VIEW_MONTH?'active':''}" onclick="selectMonth(${idx})">${m}</button>`).join("");
+}
+
+function changeYear(delta) { VIEW_YEAR += delta; buildMonthTabs(); refreshCalendar(); }
+function selectMonth(idx) { VIEW_MONTH = idx; buildMonthTabs(); refreshCalendar(); }
+
+/* ---------------- site view toggle (Worthing / St Richard's / Both) ---------------- */
+// Purely a personal display filter for this browser, not account data —
+// no server round trip, so it's cached in localStorage rather than on
+// the profile the way theme/colour-mode are. Defaults to "both".
+const SITE_VIEW_STORAGE_KEY = "lm_site_view";
+const SITE_VIEW_OPTIONS = [
+  ["both", "Both sites"],
+  ["worthing", SITE_LABEL.worthing],
+  ["st_richards", SITE_LABEL.st_richards],
+];
+let SITE_VIEW = "both";
+
+function initSiteView() {
+  try {
+    const saved = localStorage.getItem(SITE_VIEW_STORAGE_KEY);
+    if (saved === "both" || saved === "worthing" || saved === "st_richards") SITE_VIEW = saved;
+  } catch (e) {}
+  renderSiteViewTabs();
+  applySiteView();
+}
+
+function renderSiteViewTabs() {
+  const el = document.getElementById("siteViewTabs");
+  el.innerHTML = SITE_VIEW_OPTIONS.map(([val, label]) =>
+    `<button type="button" class="${SITE_VIEW === val ? "active" : ""}" onclick="setSiteView('${val}')">${label}</button>`
+  ).join("");
+}
+
+function setSiteView(view) {
+  SITE_VIEW = view;
+  try { localStorage.setItem(SITE_VIEW_STORAGE_KEY, view); } catch (e) {}
+  renderSiteViewTabs();
+  applySiteView();
+}
+
+function applySiteView() {
+  document.getElementById("siteCard-worthing").style.display =
+    (SITE_VIEW === "both" || SITE_VIEW === "worthing") ? "" : "none";
+  document.getElementById("siteCard-st_richards").style.display =
+    (SITE_VIEW === "both" || SITE_VIEW === "st_richards") ? "" : "none";
+}
+
+async function refreshCalendar() {
+  // A re-render always rebuilds every tile's DOM element from scratch,
+  // so any bulk-selection outline on the old elements is gone either
+  // way — clear the underlying set too rather than leaving stale IDs
+  // (possibly for requests that just got actioned) silently selected.
+  BULK_SELECTED.clear();
+  updateBulkToolbar();
+
+  const start = isoDate(VIEW_YEAR, VIEW_MONTH, 1);
+  const end = isoDate(VIEW_YEAR, VIEW_MONTH, daysInMonth(VIEW_YEAR, VIEW_MONTH));
+
+  const [
+    { data: reqs }, { data: hols }, { data: rests },
+    { data: settings }, { data: overrides }, { data: statuses },
+  ] = await Promise.all([
+    sb.from("leave_requests").select("*").eq("deleted", false).gte("leave_date", start).lte("leave_date", end),
+    sb.from("bank_holidays").select("*").gte("holiday_date", start).lte("holiday_date", end),
+    sb.from("restricted_days").select("*").gte("restricted_date", start).lte("restricted_date", end),
+    sb.from("site_settings").select("*"),
+    sb.from("capacity_overrides").select("*").gte("override_date", start).lte("override_date", end),
+    sb.from("month_status").select("*").eq("year", VIEW_YEAR).eq("month", VIEW_MONTH + 1),
+  ]);
+
+  ALL_REQUESTS = (reqs || []).sort((a, b) => new Date(a.requested_at) - new Date(b.requested_at));
+  renderOffToday();
+  const delWrap = document.getElementById("showDeletedWrap");
+  if (delWrap) delWrap.style.display = canSeeDeleted() ? "inline-flex" : "none";
+  REQUESTS = ALL_REQUESTS.filter(r => (SHOW_DELETED && canSeeDeleted()) || !isDeletedUserId(r.user_id));
+  // Approvers only: which approved leave has a note, to mark its tile with *.
+  NOTED_IDS = new Set();
+  if (isLeadPlus(PROFILE) || isPharmacyAdmin(PROFILE)) {
+    try {
+      const ids = REQUESTS.filter(r => r.status === "approved").map(r => r.id);
+      for (let i = 0; i < ids.length; i += 100) {
+        const { data: noted } = await sb.from("leave_approver_notes").select("leave_id").in("leave_id", ids.slice(i, i + 100));
+        (noted || []).forEach(n => NOTED_IDS.add(n.leave_id));
+      }
+    } catch (e) { /* table not created yet: no markers */ }
+  }
+  HOLIDAYS = {};
+  (hols || []).forEach(h => HOLIDAYS[h.holiday_date] = h.name);
+  RESTRICTED = {};
+  (rests || []).forEach(r => {
+    RESTRICTED[r.site] = RESTRICTED[r.site] || {};
+    RESTRICTED[r.site][r.restricted_date] = { label: r.label, color: r.highlight_color };
+  });
+  SITE_THRESHOLD = {};
+  (settings || []).forEach(s => SITE_THRESHOLD[s.site] = s.leave_capacity_threshold);
+  CAPACITY_OVERRIDES = {};
+  (overrides || []).forEach(o => {
+    CAPACITY_OVERRIDES[o.site] = CAPACITY_OVERRIDES[o.site] || new Set();
+    CAPACITY_OVERRIDES[o.site].add(o.override_date);
+  });
+  MONTH_STATUS = {};
+  (statuses || []).forEach(m => MONTH_STATUS[m.site] = m);
+
+  renderGrid();
+}
+
+// Leave dated after the owner's last working day (set when their account
+// was suspended as a leaver) is shown greyed out and doesn't count towards
+// capacity. Reactivating the account clears the date, restoring it.
+function afterLastDay(r) {
+  const p = profileById(r.user_id);
+  return !!(p && p.suspended_last_day && r.leave_date > p.suspended_last_day);
+}
+
+// Distinct pharmacists with an approved-or-pending request (any leave
+// type) at this site on this day.
+function capacityCountFor(site, iso) {
+  const ids = new Set();
+  REQUESTS.forEach(r => {
+    if (r.leave_date === iso && (r.status === "pending" || r.status === "approved") && !afterLastDay(r) && !isDeletedUserId(r.user_id)) {
+      if (requestInSite(r, site)) ids.add(r.user_id);
+    }
+  });
+  return ids.size;
+}
+function capacityOverrideFor(site, iso) {
+  return !!(CAPACITY_OVERRIDES[site] && CAPACITY_OVERRIDES[site].has(iso));
+}
+function capacityThresholdMetFor(site, iso) {
+  const threshold = SITE_THRESHOLD[site];
+  return !!threshold && capacityCountFor(site, iso) >= threshold;
+}
+
+// Each request gets its own full-width line for that day. If more than
+// one person is on leave the same day, the next one stacks in the row
+// underneath — first requested (oldest requested_at) on top.
+// Both site calendars are rendered every refresh so they're visible
+// side by side (stacked) without switching tabs.
+// "Off today" strip on each site card. Independent of the month being viewed.
+// Approved leave only; someone with cross-site cover appears under BOTH sites
+// (same rule as the grid: requestInSite uses the snapshot taken at request time).
+async function renderOffToday() {
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: "Europe/London" });
+  const { data, error } = await sb.from("leave_requests").select("*").eq("deleted", false).eq("status", "approved").eq("leave_date", today);
+  const rows = error ? [] : (data || []).filter(r => SHOW_DELETED || !isDeletedUserId(r.user_id));
+  Object.keys(SITE_LABEL).forEach(site => {
+    const el = document.getElementById(`offToday-${site}`); if (!el) return;
+    const here = [], seen = new Set();
+    rows.filter(r => requestInSite(r, site)).forEach(r => { if (seen.has(r.user_id)) return; seen.add(r.user_id); here.push(r); });
+    const part = (r) => ["toil_part_day", "annual_part_day"].includes(r.leave_type) || (r.leave_type === "study_leave" && r.study_ranges && r.study_ranges.length);
+    const chips = here.map(r => {
+      const p = profileById(r.user_id);
+      const nm = p ? p.full_name : "?";
+      const away = r.snapshot_primary_site !== site;
+      return `<span class="off-chip" title="${escapeHtml(nm)}${away ? " (based at " + escapeHtml(SITE_LABEL[r.snapshot_primary_site] || "") + ")" : ""}"><i>${escapeHtml(p ? p.initials : "?")}</i>${escapeHtml(nm)}${part(r) ? ' <small>part day</small>' : ""}${away ? ' <small>cross-site</small>' : ""}</span>`;
+    }).join("");
+    el.innerHTML = `<strong>Off today at ${escapeHtml(SITE_LABEL[site])}</strong>` + (here.length ? chips : `<span class="small">Nobody</span>`);
+  });
+}
+
+function renderGrid() {
+  Object.keys(SITE_LABEL).forEach(site => {
+    renderSiteControls(site);
+    renderBanners(site);
+    renderSiteGrid(site);
+    setupDaySelect(site);
+    updateSelectionAction(site);
+  });
+}
+
+function renderSiteControls(site) {
+  const el = document.getElementById(`statusControls-${site}`);
+  if (!el) return;
+  if (!isLeadPlus(PROFILE)) { el.innerHTML = ""; return; }
+
+  const status = MONTH_STATUS[site] || {};
+  const rotaChecked = !!status.rota_complete;
+  const dsrChecked = !!status.dsr_complete;
+  const rotaLocked = rotaChecked && !isSuperuserPlus(PROFILE);
+  const dsrLocked = dsrChecked && !isSuperuserPlus(PROFILE);
+
+  // Shows who completed it and when, right under the checkbox, once ticked.
+  function completedNote(completedBy, completedAt) {
+    if (!completedAt) return "";
+    const who = profileById(completedBy);
+    return `<div class="small" style="margin-left:24px;">${who ? escapeHtml(who.full_name) + " — " : ""}${fmtDateTime(completedAt)}</div>`;
+  }
+
+  el.innerHTML = `
+    <div>
+      <label style="display:flex;align-items:center;gap:6px;margin:0;font-weight:400;font-size:13px;">
+        <input type="checkbox" style="width:auto;" ${rotaChecked ? "checked" : ""} ${rotaLocked ? "disabled" : ""}
+          onchange="toggleRotaComplete('${site}', this.checked)">
+        Clinical Rota Completed
+      </label>
+      ${completedNote(status.rota_completed_by, status.rota_completed_at)}
+    </div>
+    <div>
+      <label style="display:flex;align-items:center;gap:6px;margin:0;font-weight:400;font-size:13px;">
+        <input type="checkbox" style="width:auto;" ${dsrChecked ? "checked" : ""} ${dsrLocked ? "disabled" : ""}
+          onchange="toggleDsrComplete('${site}', this.checked)">
+        DSR complete
+      </label>
+      ${completedNote(status.dsr_completed_by, status.dsr_completed_at)}
+    </div>`;
+}
+
+function renderBanners(site) {
+  const el = document.getElementById(`banners-${site}`);
+  if (!el) return;
+  const status = MONTH_STATUS[site] || {};
+  let html = "";
+  if (status.rota_complete) {
+    html += `<div class="banner-warning banner-rota">The rota for this month has been completed. Please update the clinical rota for any new leave approvals.</div>`;
+  }
+  if (status.dsr_complete) {
+    html += `<div class="banner-warning banner-rota">The DSR for this month has been completed. Pharmacists requesting leave; please make arrangements for swaps.</div>`;
+  }
+  el.innerHTML = html;
+}
+
+async function toggleRotaComplete(site, checked) {
+  const monthLabel = `${MONTH_NAMES[VIEW_MONTH]} ${VIEW_YEAR}`;
+  const warn = checked
+    ? `Mark the Clinical Rota Completed for ${SITE_LABEL[site]} — ${monthLabel}? A banner will appear on this month telling pharmacists to update the clinical rota for any new leave approvals.`
+    : `Un-tick Clinical Rota Completed for ${SITE_LABEL[site]} — ${monthLabel}?`;
+  if (!await uiConfirm(warn)) { renderSiteControls(site); return; }
+  try {
+    const { error } = await sb.rpc("set_rota_complete", {
+      p_site: site, p_year: VIEW_YEAR, p_month: VIEW_MONTH + 1, p_complete: checked,
+    });
+    if (error) throw error;
+    await refreshCalendar();
+  } catch (err) {
+    await uiAlert(err.message);
+    await refreshCalendar();
+  }
+}
+
+async function toggleDsrComplete(site, checked) {
+  const monthLabel = `${MONTH_NAMES[VIEW_MONTH]} ${VIEW_YEAR}`;
+  const warn = checked
+    ? `Mark DSR complete for ${SITE_LABEL[site]} — ${monthLabel}? A banner will appear on this month telling pharmacists requesting leave to make arrangements for swaps.`
+    : `Un-tick DSR complete for ${SITE_LABEL[site]} — ${monthLabel}?`;
+  if (!await uiConfirm(warn)) { renderSiteControls(site); return; }
+  try {
+    const { error } = await sb.rpc("set_dsr_complete", {
+      p_site: site, p_year: VIEW_YEAR, p_month: VIEW_MONTH + 1, p_complete: checked,
+    });
+    if (error) throw error;
+    await refreshCalendar();
+  } catch (err) {
+    await uiAlert(err.message);
+    await refreshCalendar();
+  }
+}
+
+function renderSiteGrid(site) {
+  const nDays = daysInMonth(VIEW_YEAR, VIEW_MONTH);
+  const grid = document.getElementById(`calGrid-${site}`);
+  if (!grid) return;
+
+  // Priority (highest first): forced red capacity override > a manual
+  // Restricted Day marking (any custom colour) > the automatic leave-
+  // capacity yellow threshold > bank holiday > weekend. A day someone
+  // has deliberately marked — either as a capacity override or as a
+  // Restricted Day — always keeps that colour; the auto-yellow
+  // threshold never silently overrides it just because the headcount
+  // also happens to cross the limit that same day. Restricted-day
+  // colours are arbitrary (picked from the colour table + intensity
+  // slider in Admin), so they're applied as an inline style rather
+  // than a fixed CSS class — the other states here stay class-based.
+  function dayBackground(d) {
+    const iso = isoDate(VIEW_YEAR, VIEW_MONTH, d);
+    if (capacityOverrideFor(site, iso)) return { cls: "capacity-red", style: "" };
+    const restricted = RESTRICTED[site] && RESTRICTED[site][iso];
+    if (restricted) return { cls: "", style: `background-color:${restricted.color};` };
+    if (capacityThresholdMetFor(site, iso)) return { cls: "capacity-yellow", style: "" };
+    if (HOLIDAYS[iso]) return { cls: "holiday", style: "" };
+    if (isWeekend(VIEW_YEAR, VIEW_MONTH, d)) return { cls: "weekend", style: "" };
+    return { cls: "", style: "" };
+  }
+  function dayTitle(d) {
+    const iso = isoDate(VIEW_YEAR, VIEW_MONTH, d);
+    const parts = [];
+    if (HOLIDAYS[iso]) parts.push(HOLIDAYS[iso]);
+    const restricted = RESTRICTED[site] && RESTRICTED[site][iso];
+    if (capacityOverrideFor(site, iso)) parts.push("Capacity override — forced red");
+    else if (restricted) parts.push(restricted.label);
+    else if (capacityThresholdMetFor(site, iso)) parts.push(`Leave capacity reached (${SITE_THRESHOLD[site]}+ off)`);
+    return parts.length ? ` title="${escapeHtml(parts.join(" — "))}"` : "";
+  }
+
+  let headHtml = "<tr><td class='lanehead'></td>";
+  for (let d = 1; d <= nDays; d++) {
+    const bg = dayBackground(d);
+    let cls = "daynum" + (bg.cls ? ` ${bg.cls}` : "");
+    if (isToday(VIEW_YEAR, VIEW_MONTH, d)) cls += " today";
+    if (SELECTED_DAYS.site === site && SELECTED_DAYS.days.has(d)) cls += " selected";
+    headHtml += `<td class="${cls}" style="${bg.style}" data-day="${d}"${dayTitle(d)}>${d}<span class="daynum-weekday">${weekdayAbbr(VIEW_YEAR, VIEW_MONTH, d)}</span></td>`;
+  }
+  headHtml += "</tr>";
+
+  function laneRows(label, matchFn) {
+    // Bucket this lane's (site-filtered) requests per day, oldest-requested first.
+    const perDay = {};
+    let maxTrack = 1;
+    for (let d = 1; d <= nDays; d++) {
+      const iso = isoDate(VIEW_YEAR, VIEW_MONTH, d);
+      const dayReqs = REQUESTS.filter(r =>
+        r.leave_date === iso && matchFn(r) && requestInSite(r, site));
+      perDay[d] = dayReqs;
+      if (dayReqs.length > maxTrack) maxTrack = dayReqs.length;
+    }
+
+    let rows = "";
+    for (let t = 0; t < maxTrack; t++) {
+      rows += "<tr>";
+      if (t === 0) rows += `<td class="lanehead" rowspan="${maxTrack}">${label}</td>`;
+      for (let d = 1; d <= nDays; d++) {
+        const bg = dayBackground(d);
+        let cls = "cell" + (bg.cls ? ` ${bg.cls}` : "");
+        if (isToday(VIEW_YEAR, VIEW_MONTH, d)) cls += " today";
+        const r = perDay[d][t];
+        if (r) {
+          const p = profileById(r.user_id);
+          const isDel = !!(p && p.deleted_by_developer);
+          const initials = isDel ? "N/A" : (p ? p.initials : "?");
+          // Narrow tile — just small markers rather than trying to
+          // cram the actual times in (the full detail is in the
+          // tooltip/detail popup, where there's room for it).
+          const tags = [];
+          if (r.leave_type === "toil_part_day") tags.push("Part day");
+          else if (r.leave_type === "full_day_split") tags.push("Split");
+          else if (r.leave_type === "study_leave" && r.study_ranges && r.study_ranges.length) tags.push("Part day");
+          else if (r.leave_type === "annual_part_day") tags.push("Part day");
+          if (r.requested_by && r.requested_by !== r.user_id) tags.push("Alloc");
+          const suffix = tags.length ? ` <span style="font-size:9px;">${tags.join(" \u00b7 ")}</span>` : "";
+          // Study leave keeps its blue "study" colour throughout — pending
+          // or approved — rather than only turning blue once approved.
+          // TOIL similarly gets its own purple identity: light purple
+          // pending, dark purple approved. Rejected always overrides to
+          // red regardless of type, so an invalid request is never
+          // mistaken for a valid one.
+          let statusClass;
+          if (r.leave_type === "study_leave") {
+            statusClass = r.status === "rejected" ? "rejected" : "study";
+          } else if (r.leave_type === "toil_full_day" || r.leave_type === "toil_part_day") {
+            statusClass = r.status === "rejected" ? "rejected"
+              : r.status === "approved" ? "toil-approved" : "toil-pending";
+          } else {
+            statusClass = r.status;
+          }
+          if (afterLastDay(r)) statusClass = "after-last-day";
+          if (isDel) statusClass = "deleted-user";
+          const pendingModifier = statusClass === "study" && r.status === "pending" ? " study-pending" : "";
+          // An "additional" request — someone already has a live TOIL
+          // or study-leave request for this same date (see the relaxed
+          // one-request-per-day rule in request_leave()), so flag it
+          // distinctly for the approver rather than letting it blend in.
+          const stacked = REQUESTS.some(x =>
+            x.id !== r.id && x.user_id === r.user_id && x.leave_date === r.leave_date && x.status !== "rejected");
+          // Everyone's entries for this date at this site are numbered 1, 2, 3... in the order they were
+          // applied for (earliest application = 1). Nothing is shown when there is only one entry that day.
+          const sameDay = REQUESTS.filter(x => x.leave_date === r.leave_date && x.status !== "rejected" && requestInSite(x, site));
+          const ordIdx = r.status === "rejected" ? -1 : sameDay.findIndex(x => x.id === r.id);
+          const ordSup = sameDay.length > 1 && ordIdx >= 0 ? `<sup class="day-ord">${ordIdx + 1}</sup>` : "";
+          const hasNote = NOTED_IDS.has(r.id);
+          if (isDel) {
+            rows += `<td class="${cls} tile deleted-user" style="${bg.style}" title="Deleted user">N/A</td>`;
+            continue;
+          }
+          const tooltip = tileTooltip(r, p, stacked) + (ordSup ? `\n(${ordIdx + 1} of ${sameDay.length} requests for this day, in the order applied for)` : "") + (hasNote ? "\n* Approver note added (click to read)" : "");
+          // Colour goes on the cell itself (not a nested span) so the
+          // fill is guaranteed by the table cell's own background rather
+          // than a percentage-height flex child, which some browsers
+          // fail to size correctly inside a table row.
+          rows += `<td class="${cls} tile ${statusClass}${pendingModifier}${BULK_SELECTED.has(r.id) ? " bulk-selected" : ""}${stacked ? " stacked-request" : ""}" style="${bg.style}" title="${escapeHtml(tooltip)}" onclick="handleTileClick(event, '${r.id}')">${escapeHtml(initials)}${ordSup}${hasNote ? "*" : ""}${suffix}</td>`;
+        } else {
+          rows += `<td class="${cls}" style="${bg.style}"></td>`;
+        }
+      }
+      rows += "</tr>";
+    }
+    return rows;
+  }
+
+  grid.innerHTML = headHtml
+    + laneRows("Annual Leave", r => r.leave_type === "full_day" || r.leave_type === "full_day_split" || r.leave_type === "annual_part_day")
+    + laneRows("TOIL", r => r.leave_type === "toil_full_day" || r.leave_type === "toil_part_day")
+    + laneRows("Study Leave", r => r.leave_type === "study_leave");
+}
+
+/* ---------------- Ctrl+click day-number selection ---------------- */
+// Hold Ctrl and click day numbers (in one site's table) to build up a
+// selection; a "Request Leave" button appears next to that site's
+// heading once at least one day is selected. Pressing it opens the
+// request form pre-filled with the earliest/latest selected day as
+// the start/end date (the same weekday-only range logic the form
+// already uses covers everything in between).
+let SELECTED_DAYS = { site: null, days: new Set() };
+
+function toggleDaySelection(site, d) {
+  if (isReadOnlyRole(PROFILE)) return;   // read-only account: no leave requests
+  // Weekends can never be selected for a leave request — silently
+  // ignore the click rather than letting it enter the selection just
+  // to be rejected later at submit time.
+  if (isWeekend(VIEW_YEAR, VIEW_MONTH, d)) return;
+  if (SELECTED_DAYS.site !== site) {
+    SELECTED_DAYS = { site, days: new Set() };
+  }
+  if (SELECTED_DAYS.days.has(d)) {
+    SELECTED_DAYS.days.delete(d);
+  } else {
+    SELECTED_DAYS.days.add(d);
+  }
+  if (SELECTED_DAYS.days.size === 0) SELECTED_DAYS.site = null;
+  renderSiteGrid(site);
+  updateSelectionAction(site);
+}
+
+function clearDaySelection() {
+  const prevSite = SELECTED_DAYS.site;
+  SELECTED_DAYS = { site: null, days: new Set() };
+  if (prevSite) { renderSiteGrid(prevSite); updateSelectionAction(prevSite); }
+}
+
+function updateSelectionAction(site) {
+  const el = document.getElementById(`selectionAction-${site}`);
+  if (!el) return;
+  if (SELECTED_DAYS.site === site && SELECTED_DAYS.days.size > 0) {
+    const n = SELECTED_DAYS.days.size;
+    el.innerHTML = `<button class="primary" onclick="requestLeaveFromSelection()">+ Request Leave (${n} day${n === 1 ? "" : "s"} selected)</button>`;
+  } else {
+    el.innerHTML = "";
+  }
+}
+
+// Set when the modal was opened from an explicit Ctrl+click day
+// selection — holds the EXACT dates chosen (which may skip days), not
+// just their min/max. Submitting in this mode loops request_leave()
+// once per exact date instead of calling request_leave_range() (which
+// would otherwise fill in every weekday between the earliest and
+// latest selected day, including any that were deliberately skipped).
+let EXACT_SELECTED_DATES = null;
+
+function requestLeaveFromSelection() {
+  if (!SELECTED_DAYS.site || SELECTED_DAYS.days.size === 0) return;
+  const days = Array.from(SELECTED_DAYS.days).sort((a, b) => a - b);
+  const dates = days.map(d => isoDate(VIEW_YEAR, VIEW_MONTH, d));
+  openRequestModal();
+  EXACT_SELECTED_DATES = dates;
+  document.getElementById("reqStartDate").value = dates[0];
+  document.getElementById("reqEndDate").value = dates[dates.length - 1];
+  // Dates are already fixed by the Ctrl+click selection — the
+  // calendar picker doesn't apply here, just show which exact days
+  // were chosen instead.
+  document.getElementById("reqDateRangeLabel").style.display = "none";
+  document.getElementById("reqCalendarWrap").style.display = "none";
+  const note = document.getElementById("reqExactDatesNote");
+  note.style.display = "";
+  note.textContent = dates.length === 1
+    ? `Requesting for ${fmtDate(dates[0])}.`
+    : `Requesting for the ${dates.length} specific days you selected: ${dates.map(fmtDate).join(", ")}.`;
+  clearDaySelection();
+}
+
+/* ---------------- inline calendar range-picker (Request Leave modal) ---------------- */
+let REQ_CAL_YEAR, REQ_CAL_MONTH;   // which month the picker is currently showing (0-indexed month)
+let REQ_CAL_START = null;          // ISO date string, or null if nothing picked yet
+let REQ_CAL_END = null;            // ISO date string, or null while only a start is picked
+
+function reqCalNav(delta) {
+  REQ_CAL_MONTH += delta;
+  if (REQ_CAL_MONTH < 0) { REQ_CAL_MONTH = 11; REQ_CAL_YEAR--; }
+  if (REQ_CAL_MONTH > 11) { REQ_CAL_MONTH = 0; REQ_CAL_YEAR++; }
+  renderReqCalendar();
+}
+
+function reqCalPickDay(y, m, d) {
+  const iso = isoDate(y, m, d);
+  if (!REQ_CAL_START || REQ_CAL_END) {
+    // Nothing picked yet, or a complete range already exists — this
+    // click starts a fresh selection.
+    REQ_CAL_START = iso;
+    REQ_CAL_END = null;
+  } else if (iso === REQ_CAL_START) {
+    // Clicking the same day again = just that one day.
+    REQ_CAL_END = iso;
+  } else if (iso < REQ_CAL_START) {
+    REQ_CAL_END = REQ_CAL_START;
+    REQ_CAL_START = iso;
+  } else {
+    REQ_CAL_END = iso;
+  }
+  document.getElementById("reqStartDate").value = REQ_CAL_START;
+  document.getElementById("reqEndDate").value = REQ_CAL_END || REQ_CAL_START;
+  renderReqCalendar();
+}
+
+function renderReqCalendar() {
+  const monthNames = ["January","February","March","April","May","June","July","August","September","October","November","December"];
+  document.getElementById("reqCalMonthLabel").textContent = `${monthNames[REQ_CAL_MONTH]} ${REQ_CAL_YEAR}`;
+
+  const first = new Date(REQ_CAL_YEAR, REQ_CAL_MONTH, 1);
+  // Monday-first grid, matching the rest of the app's calendar.
+  const leadingBlanks = (first.getDay() + 6) % 7;
+  const total = daysInMonth(REQ_CAL_YEAR, REQ_CAL_MONTH);
+
+  const rangeStart = REQ_CAL_START && REQ_CAL_END ? (REQ_CAL_START < REQ_CAL_END ? REQ_CAL_START : REQ_CAL_END) : null;
+  const rangeEnd = REQ_CAL_START && REQ_CAL_END ? (REQ_CAL_START < REQ_CAL_END ? REQ_CAL_END : REQ_CAL_START) : null;
+
+  let html = "";
+  ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"].forEach(d => {
+    html += `<div class="small" style="font-weight:700;padding:2px 0;">${d}</div>`;
+  });
+  for (let i = 0; i < leadingBlanks; i++) html += `<div></div>`;
+  for (let d = 1; d <= total; d++) {
+    const iso = isoDate(REQ_CAL_YEAR, REQ_CAL_MONTH, d);
+    const weekend = isWeekend(REQ_CAL_YEAR, REQ_CAL_MONTH, d);
+    const today = isToday(REQ_CAL_YEAR, REQ_CAL_MONTH, d);
+    const isStart = iso === REQ_CAL_START;
+    const isEnd = REQ_CAL_END && iso === REQ_CAL_END;
+    const inRange = rangeStart && iso >= rangeStart && iso <= rangeEnd;
+    const isEdge = isStart || isEnd || (REQ_CAL_START && !REQ_CAL_END && iso === REQ_CAL_START);
+
+    let bg = "transparent", color = "inherit", weight = "normal";
+    if (isEdge) { bg = "var(--teal)"; color = "#fff"; weight = "700"; }
+    else if (inRange) { bg = "#d7f0ee"; }
+    else if (weekend) { bg = "var(--weekend)"; }
+
+    const border = today ? "border:2px solid var(--navy);" : "border:2px solid transparent;";
+    html += `<button type="button" onclick="reqCalPickDay(${REQ_CAL_YEAR},${REQ_CAL_MONTH},${d})"
+      style="padding:5px 0;border-radius:5px;cursor:pointer;background:${bg};color:${color};font-weight:${weight};${border}">${d}</button>`;
+  }
+  document.getElementById("reqCalGrid").innerHTML = html;
+
+  const label = document.getElementById("reqCalSelectedLabel");
+  if (!REQ_CAL_START) {
+    label.textContent = "No date selected yet — click a day to start.";
+  } else if (!REQ_CAL_END || REQ_CAL_START === REQ_CAL_END) {
+    label.textContent = `Selected: ${fmtDate(REQ_CAL_START)}`;
+  } else {
+    label.textContent = `Selected: ${fmtDate(rangeStart)} to ${fmtDate(rangeEnd)}`;
+  }
+}
+
+// The <table> element persists across re-renders (only its innerHTML
+// changes), so the click listener is bound once via a data-flag and
+// relies on event delegation to reach the actual day-number cells.
+function setupDaySelect(site) {
+  const grid = document.getElementById(`calGrid-${site}`);
+  if (!grid || grid.dataset.selectBound) return;
+  grid.dataset.selectBound = "1";
+  grid.addEventListener("click", (e) => {
+    if (!e.ctrlKey) return;
+    const td = e.target.closest("td.daynum[data-day]");
+    if (!td) return;
+    e.preventDefault();
+    toggleDaySelection(site, parseInt(td.dataset.day, 10));
+  });
+}
+
+// Any ordinary click elsewhere (not a Ctrl+click on a day number)
+// clears whatever selection is active.
+document.addEventListener("click", (e) => {
+  if (e.ctrlKey && e.target.closest("td.daynum[data-day]")) return;
+  clearDaySelection();
+});
+
+/* ---------------- Request modal ---------------- */
+let REQ_TOIL_PICKER = null;
+let REQ_STUDY_PICKER = null;
+let REQ_ANNUAL_PICKER = null;
+
+// Who the current actor is allowed to allocate leave for, given a
+// leave type — mirrors can_process_leave_for()/the approval hierarchy
+// exactly for EVERY leave type now, including Study Leave (previously
+// broader — "anyone" — but the permission matrix ties allocation
+// scope to approval scope uniformly): Lead Pharmacist -> Pharmacist
+// only; Clinical Team Lead -> Pharmacist/Lead Pharmacist/self;
+// Developer -> anyone.
+function allocatableUsersFor(leaveType) {
+  if (!isLeadPlus(PROFILE)) return [PROFILE];
+  if (isDeveloper(PROFILE)) return PROFILES.filter(p => p.active);
+  if (isSuperuserPlus(PROFILE)) {
+    return PROFILES.filter(p => p.active && (p.id === PROFILE.id || p.role === "pharmacist" || p.role === "lead_pharmacist"));
+  }
+  // lead_pharmacist
+  return PROFILES.filter(p => p.active && (p.id === PROFILE.id || p.role === "pharmacist"));
+}
+
+function refreshUserPicker(forceSelf) {
+  const typeSel = document.getElementById("reqType").value;
+  const wrap = document.getElementById("userPickerWrap");
+  if (!isLeadPlus(PROFILE)) { wrap.style.display = "none"; return; }
+  wrap.style.display = "";
+  const users = allocatableUsersFor(typeSel);
+  const sel = document.getElementById("reqUser");
+  const previous = sel.value;
+  sel.innerHTML = users.map(p =>
+    `<option value="${p.id}">${escapeHtml(p.full_name)} (${escapeHtml(p.initials)})${p.id === PROFILE.id ? " — me" : ""}</option>`).join("");
+  // Every fresh open of the modal defaults back to yourself — so if
+  // you allocated leave for someone else last time, opening the modal
+  // again for your OWN leave doesn't require remembering to switch it
+  // back. Only preserve the in-progress pick when just switching leave
+  // TYPE within an already-open modal (forceSelf is false then).
+  sel.value = (!forceSelf && users.some(p => p.id === previous)) ? previous : PROFILE.id;
+}
+
+function openRequestModal() {
+  if (isReadOnlyRole(PROFILE)) return;   // read-only accounts cannot request leave
+  document.getElementById("reqMsg").innerHTML = "";
+  EXACT_SELECTED_DATES = null;
+  document.getElementById("reqStartDate").value = "";
+  document.getElementById("reqEndDate").value = "";
+  document.getElementById("reqDateRangeLabel").style.display = "";
+  document.getElementById("reqCalendarWrap").style.display = "";
+  document.getElementById("reqExactDatesNote").style.display = "none";
+  REQ_CAL_YEAR = VIEW_YEAR; REQ_CAL_MONTH = VIEW_MONTH;
+  REQ_CAL_START = null; REQ_CAL_END = null;
+  renderReqCalendar();
+  document.getElementById("reqType").value = "annual";
+  document.getElementById("annualWrap").style.display = "";
+  document.getElementById("annualKind").value = "full_day";
+  document.getElementById("annualPartWrap").style.display = "none";
+  REQ_ANNUAL_PICKER = null;
+  document.getElementById("annualRangePicker").innerHTML = "";
+  document.getElementById("toilWrap").style.display = "none";
+  document.getElementById("toilKind").value = "toil_full_day";
+  document.getElementById("toilPartWrap").style.display = "none";
+  REQ_TOIL_PICKER = null;
+  document.getElementById("toilRangePicker").innerHTML = "";
+  document.getElementById("studyWrap").style.display = "none";
+  document.getElementById("studyKind").value = "full_day";
+  document.getElementById("studyPartWrap").style.display = "none";
+  REQ_STUDY_PICKER = null;
+  document.getElementById("studyRangePicker").innerHTML = "";
+  refreshUserPicker(true);
+  document.getElementById("reqOverlay").style.display = "flex";
+}
+function closeRequestModal() { document.getElementById("reqOverlay").style.display = "none"; }
+
+document.getElementById("reqType").addEventListener("change", (e) => {
+  document.getElementById("annualWrap").style.display = e.target.value === "annual" ? "" : "none";
+  document.getElementById("toilWrap").style.display = e.target.value === "toil" ? "" : "none";
+  document.getElementById("studyWrap").style.display = e.target.value === "study_leave" ? "" : "none";
+  refreshUserPicker();
+});
+document.getElementById("annualKind").addEventListener("change", (e) => {
+  const showPart = e.target.value === "part_day";
+  document.getElementById("annualPartWrap").style.display = showPart ? "" : "none";
+  if (showPart) {
+    REQ_ANNUAL_PICKER = createTimeRangePicker(document.getElementById("annualRangePicker"), []);
+  }
+});
+document.getElementById("toilKind").addEventListener("change", (e) => {
+  const showPart = e.target.value === "part_day";
+  document.getElementById("toilPartWrap").style.display = showPart ? "" : "none";
+  if (showPart) {
+    REQ_TOIL_PICKER = createTimeRangePicker(document.getElementById("toilRangePicker"), []);
+  }
+});
+document.getElementById("studyKind").addEventListener("change", (e) => {
+  const showPart = e.target.value === "part_day";
+  document.getElementById("studyPartWrap").style.display = showPart ? "" : "none";
+  if (showPart) {
+    REQ_STUDY_PICKER = createTimeRangePicker(document.getElementById("studyRangePicker"), []);
+  }
+});
+
+// Resolves the modal's selections down to a single leave_type + optional
+// annual/TOIL/study time ranges to send to the backend.
+function computeLeaveSelection() {
+  const typeSel = document.getElementById("reqType").value;
+  if (typeSel === "annual") {
+    const kind = document.getElementById("annualKind").value;
+    if (kind === "full_day") {
+      return { leaveType: "full_day", toilRanges: null, studyRanges: null, annualRanges: null };
+    }
+    const ranges = REQ_ANNUAL_PICKER ? REQ_ANNUAL_PICKER.getRanges() : [];
+    return { leaveType: "annual_part_day", toilRanges: null, studyRanges: null, annualRanges: ranges.length ? ranges : null };
+  }
+  if (typeSel === "study_leave") {
+    const kind = document.getElementById("studyKind").value;
+    if (kind === "full_day") {
+      return { leaveType: "study_leave", toilRanges: null, studyRanges: null, annualRanges: null };
+    }
+    const ranges = REQ_STUDY_PICKER ? REQ_STUDY_PICKER.getRanges() : [];
+    return { leaveType: "study_leave", toilRanges: null, studyRanges: ranges.length ? ranges : null, annualRanges: null };
+  }
+  // TOIL
+  const kind = document.getElementById("toilKind").value;
+  if (kind === "toil_full_day") {
+    return { leaveType: "toil_full_day", toilRanges: null, studyRanges: null, annualRanges: null };
+  }
+  const ranges = REQ_TOIL_PICKER ? REQ_TOIL_PICKER.getRanges() : [];
+  return { leaveType: "toil_part_day", toilRanges: ranges.length ? ranges : null, studyRanges: null, annualRanges: null };
+}
+
+document.getElementById("reqForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const msg = document.getElementById("reqMsg");
+  const btn = document.getElementById("reqSubmitBtn");
+  const startDate = document.getElementById("reqStartDate").value;
+  const endDate = document.getElementById("reqEndDate").value;
+  const { leaveType, toilRanges, studyRanges, annualRanges } = computeLeaveSelection();
+  const targetUser = (isLeadPlus(PROFILE) && document.getElementById("userPickerWrap").style.display !== "none")
+    ? document.getElementById("reqUser").value
+    : PROFILE.id;
+
+  if (!startDate || !endDate) {
+    showMsg(msg, "Please select a date on the calendar first.", "error");
+    return;
+  }
+  if (endDate < startDate) {
+    showMsg(msg, "End date must be on or after the start date.", "error");
+    return;
+  }
+  // A single specific day (not a range being expanded across weekdays)
+  // can't be a weekend — matches the same rule the backend enforces.
+  if (!EXACT_SELECTED_DATES && startDate === endDate && isWeekendDate(startDate)) {
+    showMsg(msg, "Leave can't be requested for a weekend.", "error");
+    return;
+  }
+  if (leaveType === "annual_part_day" && !annualRanges) {
+    showMsg(msg, "Please select at least one time range on the dial.", "error");
+    return;
+  }
+  if (leaveType === "toil_part_day" && !toilRanges) {
+    showMsg(msg, "Please select at least one time range on the dial.", "error");
+    return;
+  }
+  if (leaveType === "study_leave" && document.getElementById("studyKind").value === "part_day" && !studyRanges) {
+    showMsg(msg, "Please select at least one time range on the dial.", "error");
+    return;
+  }
+
+  // Clear, hard-to-miss confirmation whenever this isn't a self-request
+  // — allocating for someone else is a deliberate, less-common action,
+  // so it's worth a dedicated "are you sure" separate from the general
+  // wrong-year check below.
+  if (targetUser !== PROFILE.id) {
+    const target = PROFILES.find(p => p.id === targetUser);
+    const proceed = await uiConfirm(
+      `You're requesting leave for ${target ? target.full_name : "someone else"}, not yourself. Continue?`,
+      "Requesting for someone else"
+    );
+    if (!proceed) return;
+  }
+
+  // Sanity-check for a wrong year picked by mistake (e.g. a date-picker
+  // slip) — not a permission gate, just a "are you sure" confirmation,
+  // and it applies to every role, not just the retrospective-leave
+  // restriction above.
+  const thisYear = new Date().getFullYear();
+  const startYear = parseInt(startDate.slice(0, 4), 10);
+  const endYear = parseInt(endDate.slice(0, 4), 10);
+  if (startYear !== thisYear || endYear !== thisYear) {
+    const years = [...new Set([startYear, endYear])].join(" and ");
+    const proceed = await uiConfirm(
+      `You're requesting leave for ${years}, which is not the current year (${thisYear}). Continue anyway?`,
+      "Check the year"
+    );
+    if (!proceed) return;
+  }
+
+  btn.disabled = true; btn.textContent = "Submitting…";
+  try {
+    if (EXACT_SELECTED_DATES && EXACT_SELECTED_DATES.length > 1) {
+      // Explicit, possibly-discontinuous set of days from a Ctrl+click
+      // selection — one request_leave() call per exact date, NOT
+      // request_leave_range() (which would fill in every weekday
+      // between the earliest and latest date, including any that were
+      // deliberately left unselected).
+      let okCount = 0;
+      const failures = [];
+      for (const d of EXACT_SELECTED_DATES) {
+        const { error } = await sb.rpc("request_leave", {
+          p_user_id: targetUser, p_leave_date: d, p_leave_type: leaveType,
+          p_toil_ranges: toilRanges, p_study_ranges: studyRanges, p_annual_ranges: annualRanges,
+        });
+        if (error) failures.push(`${fmtDate(d)}: ${error.message}`);
+        else okCount++;
+      }
+      await refreshCalendar();
+      if (failures.length) {
+        showMsg(msg, `${okCount} of ${EXACT_SELECTED_DATES.length} created. Failed: ${failures.join("; ")}`, "error");
+      } else {
+        showMsg(msg, `${okCount} tile${okCount === 1 ? "" : "s"} created.`, "ok");
+        setTimeout(closeRequestModal, 1100);
+      }
+    } else if (startDate === endDate) {
+      const { error } = await sb.rpc("request_leave", {
+        p_user_id: targetUser, p_leave_date: startDate, p_leave_type: leaveType,
+        p_toil_ranges: toilRanges, p_study_ranges: studyRanges, p_annual_ranges: annualRanges,
+      });
+      if (error) throw error;
+      closeRequestModal();
+      await refreshCalendar();
+    } else {
+      const { data: count, error } = await sb.rpc("request_leave_range", {
+        p_user_id: targetUser, p_start_date: startDate, p_end_date: endDate,
+        p_leave_type: leaveType, p_toil_ranges: toilRanges, p_study_ranges: studyRanges, p_annual_ranges: annualRanges,
+      });
+      if (error) throw error;
+      showMsg(msg, `${count} tile${count === 1 ? "" : "s"} created (weekends skipped).`, "ok");
+      await refreshCalendar();
+      setTimeout(closeRequestModal, 1100);
+    }
+  } catch (err) {
+    showMsg(msg, err.message || "Could not submit request.", "error");
+  } finally {
+    btn.disabled = false; btn.textContent = "Submit request";
+  }
+});
+
+/* ---------------- Detail modal ---------------- */
+async function openDetail(id) {
+  const r = REQUESTS.find(x => x.id === id);
+  if (!r) return;
+  const owner = profileById(r.user_id);
+  const requester = profileById(r.requested_by);
+  const approver = r.approved_by ? profileById(r.approved_by) : null;
+
+  // Plain Pharmacists don't normally see who/when their own ordinary
+  // request was submitted (that's audit-trail detail) — but allocated
+  // leave is different: seeing who allocated it and when matters more
+  // than that general privacy default, even for the person it's for.
+  const isAllocated = r.requested_by && r.requested_by !== r.user_id;
+  const showRequestAudit = PROFILE.role !== "pharmacist" || isAllocated;
+  document.getElementById("detMsg").innerHTML = "";
+  document.getElementById("detBody").innerHTML = `
+    <p><strong>${escapeHtml(owner?.full_name || "?")}</strong> (${escapeHtml(owner?.initials || "?")})</p>
+    <p>${leaveTypeLine(r)} &middot; ${fmtDate(r.leave_date)}</p>
+    ${afterLastDay(r) ? `<p class="small" style="font-weight:700;">Greyed out: this is after their last working day (${fmtDate(owner.suspended_last_day)}).</p>` : ""}
+    ${rangesAmendmentNote(r) ? `<p class="small" style="font-weight:700;">${escapeHtml(rangesAmendmentNote(r))}</p>` : ""}
+    <p>Status: <span class="badge ${r.status}">${r.status}</span></p>
+    ${showRequestAudit ? `<p class="small">${isAllocated ? "Allocated" : "Requested"} by ${escapeHtml(requester?.full_name || "?")} on ${fmtDateTime(r.requested_at)}</p>` : ""}
+    ${approver && r.status !== "pending" ? `<p class="small">${r.status === 'rejected' ? 'Rejected' : 'Approved'} by ${escapeHtml(approver.full_name)} on ${fmtDateTime(r.approved_at)}</p>` : ""}
+    ${r.status === "rejected" && r.rejected_reason ? `<p class="small">Reason: ${escapeHtml(r.rejected_reason)}</p>` : ""}
+    <div id="detApproverNote"></div>
+    <div id="detActions" style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap;"></div>
+  `;
+
+  // Approver-only note added when this leave was approved (RLS means
+  // anyone below Lead Pharmacist simply gets nothing back).
+  if ((isLeadPlus(PROFILE) || isPharmacyAdmin(PROFILE)) && r.status === "approved") {
+    try {
+      const { data: noteRow } = await sb.from("leave_approver_notes").select("note, created_by, created_at").eq("leave_id", id).maybeSingle();
+      const box = document.getElementById("detApproverNote");
+      if (noteRow && box) {
+        const by = profileById(noteRow.created_by);
+        box.innerHTML = `<div style="margin-top:10px;padding:8px 10px;border-left:3px solid var(--honey,#e6a900);background:rgba(230,169,0,.10);border-radius:4px;">
+          <div class="small" style="font-weight:700;">Approver note <span style="font-weight:400;">(only approvers and Pharmacy Admins can see this)</span></div>
+          <div style="white-space:pre-wrap;">${escapeHtml(noteRow.note)}</div>
+          <div class="small">${escapeHtml(by?.full_name || "")} &middot; ${fmtDateTime(noteRow.created_at)}</div></div>`;
+      }
+    } catch (e) { /* table not created yet: no note shown */ }
+  }
+
+  const actions = document.getElementById("detActions");
+  // Role-hierarchy-aware — see canProcessLeaveForRole() in shared.js /
+  // can_process_leave_for() in the database, which is what actually enforces this.
+  const canProcess = r.status === "pending" && canProcessLeaveForRole(PROFILE, owner);
+  const isOwnPending = r.status === "pending" && (r.requested_by === PROFILE.id || r.user_id === PROFILE.id);
+  const canSuperAdmin = isSuperuserPlus(PROFILE);
+  // Clinical Team Lead+ can always delete. The one exception: whoever
+  // both allocated (requested_by) AND approved (approved_by) this
+  // specific piece of leave for someone else can delete it themselves
+  // once it's approved — see delete_leave() in schema.sql for the
+  // full reasoning. Anyone else gets no Delete button at all, matching
+  // what the database will actually allow.
+  const canDeleteAsAllocatorApprover = r.status === "approved"
+    && r.requested_by === PROFILE.id && r.approved_by === PROFILE.id && r.user_id !== PROFILE.id;
+  const canDelete = canSuperAdmin || canDeleteAsAllocatorApprover;
+  // Amending times is available for any PART-DAY request — TOIL,
+  // Annual Leave, or Study Leave alike — not just TOIL any more.
+  const canAmendRanges = isLeadPlus(PROFILE) && (
+    r.leave_type === "toil_part_day" ||
+    r.leave_type === "annual_part_day" ||
+    (r.leave_type === "study_leave" && r.study_ranges && r.study_ranges.length)
+  );
+  const canSplitLeave = canProcess && r.leave_type === "full_day";
+
+  if (canProcess) {
+    actions.innerHTML += `<button class="primary" onclick="doApprove('${r.id}')">Approve</button>
+                           <button class="danger" onclick="doReject('${r.id}')">Reject</button>`;
+  }
+  if (canSplitLeave) {
+    actions.innerHTML += `<button class="secondary" onclick="doSplitLeave('${r.id}')">Split: AL + TOIL</button>`;
+  }
+  if (isOwnPending && !canSuperAdmin) {
+    actions.innerHTML += `<button class="secondary" onclick="doCancelOwn('${r.id}')">Cancel request</button>`;
+  }
+  if (canAmendRanges) {
+    actions.innerHTML += `<button class="secondary" onclick="doAmendToilRanges('${r.id}')">Amend times</button>`;
+  }
+  // An approver can switch a still-pending request to the right type from a drop-down (e.g. Full Day TOIL -> Part Day TOIL).
+  if (canProcess && !canSuperAdmin && r.status === "pending" && r.leave_type !== "full_day_split") {
+    actions.innerHTML += `<button class="secondary" onclick="doChangeType('${r.id}')">Change type / times</button>`;
+  }
+  if (canSuperAdmin) {
+    actions.innerHTML += `<button class="secondary" onclick="doEdit('${r.id}')">Edit</button>`;
+    if (r.status !== "pending") {
+      actions.innerHTML += `<button class="secondary" onclick="doUnapprove('${r.id}')">${r.status === "rejected" ? "Unreject" : "Unapprove"}</button>`;
+    }
+  }
+  if (canDelete) {
+    actions.innerHTML += `<button class="danger" onclick="doDelete('${r.id}')">Delete</button>`;
+  }
+
+  document.getElementById("detOverlay").style.display = "flex";
+}
+function closeDetailModal() { document.getElementById("detOverlay").style.display = "none"; }
+
+/* ---------------- Bulk select / approve / reject / cancel (Ctrl+click a tile) ---------------- */
+// Ctrl (or Cmd, on Mac) + click a PENDING tile toggles it into the bulk
+// selection instead of opening its detail popup — either because
+// you're Lead Pharmacist+ (reviewing others' requests) or because
+// it's your OWN still-pending request (so you can cancel several at
+// once). An ordinary click still opens the detail popup as normal.
+function handleTileClick(e, id) {
+  const r = REQUESTS.find(x => x.id === id);
+  if (r && isDeletedUserId(r.user_id)) return;
+  const canSelect = r && r.status === "pending" && (isLeadPlus(PROFILE) || r.user_id === PROFILE.id);
+  if ((e.ctrlKey || e.metaKey) && canSelect) {
+    e.preventDefault();
+    if (BULK_SELECTED.has(id)) {
+      BULK_SELECTED.delete(id);
+      e.currentTarget.classList.remove("bulk-selected");
+    } else {
+      BULK_SELECTED.add(id);
+      e.currentTarget.classList.add("bulk-selected");
+    }
+    updateBulkToolbar();
+    return;
+  }
+  openDetail(id);
+}
+
+function updateBulkToolbar() {
+  const bar = document.getElementById("bulkActionBar");
+  const n = BULK_SELECTED.size;
+  document.getElementById("bulkCount").textContent = `${n} request${n === 1 ? "" : "s"} selected`;
+  // Show Approve/Reject only if at least one selected item is
+  // something this user is actually allowed to approve (Lead+
+  // reviewing others' — or their own, per the usual hierarchy);
+  // show Cancel only if at least one selected item is the user's own.
+  const ids = [...BULK_SELECTED];
+  const reqs = ids.map(id => REQUESTS.find(x => x.id === id)).filter(Boolean);
+  const anyOwn = reqs.some(r => r.user_id === PROFILE.id);
+  const anyApprovable = isLeadPlus(PROFILE) && reqs.some(r => canProcessLeaveForRole(PROFILE, profileById(r.user_id)));
+  document.getElementById("bulkApproveBtn").style.display = anyApprovable ? "" : "none";
+  document.getElementById("bulkRejectBtn").style.display = anyApprovable ? "" : "none";
+  document.getElementById("bulkCancelBtn").style.display = anyOwn ? "" : "none";
+  bar.style.display = n > 0 ? "flex" : "none";
+}
+
+function bulkClearSelection() {
+  BULK_SELECTED.clear();
+  document.querySelectorAll(".tile.bulk-selected").forEach(el => el.classList.remove("bulk-selected"));
+  updateBulkToolbar();
+}
+
+async function bulkCancelOwn() {
+  const ids = [...BULK_SELECTED].filter(id => {
+    const r = REQUESTS.find(x => x.id === id);
+    return r && r.user_id === PROFILE.id && r.status === "pending";
+  });
+  if (!ids.length) return;
+  if (!await uiConfirm(`Cancel ${ids.length} selected pending request${ids.length === 1 ? "" : "s"}? This can't be undone.`)) return;
+
+  let okCount = 0;
+  const failures = [];
+  for (const id of ids) {
+    const { error } = await sb.rpc("cancel_own_pending_leave", { p_leave_id: id });
+    if (error) {
+      const r = REQUESTS.find(x => x.id === id);
+      failures.push(`${r ? fmtDate(r.leave_date) : id}: ${error.message}`);
+    } else okCount++;
+  }
+
+  await refreshCalendar();
+  if (failures.length) {
+    await uiAlert(`${okCount} cancelled, ${failures.length} failed:\n${failures.join("\n")}`, "Bulk cancel results");
+  }
+}
+
+async function bulkApprove() {
+  const ids = [...BULK_SELECTED];
+  if (!ids.length) return;
+  const approverNote = await uiPrompt(
+    `Approve ${ids.length} selected leave request${ids.length === 1 ? "" : "s"}?\n\nOptional note, added to all of them — only other approvers can see it:`,
+    "", { type: "textarea", title: "Approve selected", okLabel: "Approve" }
+  );
+  if (approverNote === null) return;
+  const batchNote = approverNote.trim() || null;
+
+  let okCount = 0;
+  const failures = [];
+  for (const id of ids) {
+    const r = REQUESTS.find(x => x.id === id);
+    if (!r) continue;
+    let note = null;
+    if (r.leave_type === "toil_part_day") {
+      const owner = profileById(r.user_id);
+      const ranges = formatToilRanges(r.toil_ranges);
+      note = await uiPrompt(
+        `Confirm the agreed TOIL times for ${owner ? owner.full_name : "this request"} on ${fmtDate(r.leave_date)}${ranges ? ` (requested: ${ranges})` : ""}:`,
+        ranges, { required: true, title: "Approve TOIL" }
+      );
+      if (note === null) { failures.push(`${fmtDate(r.leave_date)}: skipped (cancelled)`); continue; }
+    }
+    const { error } = await sb.rpc("approve_leave", { p_leave_id: id, p_note: note, p_approver_note: batchNote });
+    if (error) failures.push(`${fmtDate(r.leave_date)}: ${error.message}`);
+    else okCount++;
+  }
+
+  await refreshCalendar();
+  if (failures.length) {
+    await uiAlert(`${okCount} approved, ${failures.length} failed:\n${failures.join("\n")}`, "Bulk approve results");
+  }
+}
+
+async function bulkReject() {
+  const ids = [...BULK_SELECTED];
+  if (!ids.length) return;
+  const reason = await uiPrompt(
+    `Reason for rejecting ${ids.length} selected leave request${ids.length === 1 ? "" : "s"}:`,
+    "", { required: true, title: "Reject selected" }
+  );
+  if (reason === null) return;
+
+  let okCount = 0;
+  const failures = [];
+  for (const id of ids) {
+    const { error } = await sb.rpc("reject_leave", { p_leave_id: id, p_reason: reason });
+    if (error) {
+      const r = REQUESTS.find(x => x.id === id);
+      failures.push(`${r ? fmtDate(r.leave_date) : id}: ${error.message}`);
+    } else okCount++;
+  }
+
+  await refreshCalendar();
+  if (failures.length) {
+    await uiAlert(`${okCount} rejected, ${failures.length} failed:\n${failures.join("\n")}`, "Bulk reject results");
+  }
+}
+
+async function doApprove(id) {
+  const msg = document.getElementById("detMsg");
+  const r = REQUESTS.find(x => x.id === id);
+  let note = null;
+  if (r && r.leave_type === "toil_part_day") {
+    const ranges = formatToilRanges(r.toil_ranges);
+    note = await uiPrompt(
+      `Confirm the agreed TOIL times${ranges ? ` (requested: ${ranges})` : ""}:`,
+      ranges, { required: true, title: "Approve TOIL" }
+    );
+    if (note === null) return; // cancelled
+  }
+  const approverNote = await uiPrompt(
+    "Optional note — only other approvers can see it:",
+    "", { type: "textarea", title: "Approve leave", okLabel: "Approve" }
+  );
+  if (approverNote === null) return; // cancelled
+  try {
+    const { error } = await sb.rpc("approve_leave", { p_leave_id: id, p_note: note, p_approver_note: approverNote.trim() || null });
+    if (error) throw error;
+    closeDetailModal(); await refreshCalendar();
+  } catch (err) { showMsg(msg, err.message, "error"); }
+}
+async function doReject(id) {
+  const reason = await uiPrompt("Reason for rejecting this leave request:", "", { required: true, title: "Reject leave" });
+  if (reason === null) return;
+  const msg = document.getElementById("detMsg");
+  try {
+    const { error } = await sb.rpc("reject_leave", { p_leave_id: id, p_reason: reason });
+    if (error) throw error;
+    closeDetailModal(); await refreshCalendar();
+  } catch (err) { showMsg(msg, err.message, "error"); }
+}
+async function doCancelOwn(id) {
+  if (!await uiConfirm("Cancel this pending leave request?")) return;
+  const msg = document.getElementById("detMsg");
+  try {
+    const { error } = await sb.rpc("cancel_own_pending_leave", { p_leave_id: id });
+    if (error) throw error;
+    closeDetailModal(); await refreshCalendar();
+  } catch (err) { showMsg(msg, err.message, "error"); }
+}
+async function doUnapprove(id) {
+  const r = REQUESTS.find(x => x.id === id);
+  const isReject = r && r.status === "rejected";
+  const note = await uiPrompt("Optional note for the audit trail:", "", { title: isReject ? "Unreject leave" : "Unapprove leave" });
+  if (note === null) return;
+  const msg = document.getElementById("detMsg");
+  try {
+    const { error } = await sb.rpc("unapprove_leave", { p_leave_id: id, p_note: note || null });
+    if (error) throw error;
+    closeDetailModal(); await refreshCalendar();
+  } catch (err) { showMsg(msg, err.message, "error"); }
+}
+
+/* ---------------- Split Full Day: Annual Leave + TOIL modal ---------------- */
+let SPLIT_AL_PICKER = null;
+let SPLIT_TOIL_PICKER = null;
+let SPLIT_LEAVE_ID = null;
+function doSplitLeave(id) {
+  const r = REQUESTS.find(x => x.id === id);
+  if (!r) return;
+  SPLIT_LEAVE_ID = id;
+  document.getElementById("splitLeaveMsg").innerHTML = "";
+  document.getElementById("splitLeaveNote").value = "";
+  SPLIT_AL_PICKER = createTimeRangePicker(document.getElementById("splitAlPicker"), []);
+  SPLIT_TOIL_PICKER = createTimeRangePicker(document.getElementById("splitToilPicker"), []);
+  closeDetailModal();
+  document.getElementById("splitLeaveOverlay").style.display = "flex";
+}
+function closeSplitLeaveModal() { document.getElementById("splitLeaveOverlay").style.display = "none"; }
+
+async function saveSplitLeave() {
+  const msg = document.getElementById("splitLeaveMsg");
+  const btn = document.getElementById("splitLeaveSaveBtn");
+  const alRanges = SPLIT_AL_PICKER ? SPLIT_AL_PICKER.getRanges() : [];
+  const toilRanges = SPLIT_TOIL_PICKER ? SPLIT_TOIL_PICKER.getRanges() : [];
+  if (!alRanges.length) { showMsg(msg, "Please mark at least one annual leave time range.", "error"); return; }
+  if (!toilRanges.length) { showMsg(msg, "Please mark at least one TOIL time range.", "error"); return; }
+  const note = document.getElementById("splitLeaveNote").value.trim();
+  if (!note) { showMsg(msg, "A note explaining the split is required.", "error"); return; }
+
+  btn.disabled = true; btn.textContent = "Saving…";
+  try {
+    const { error } = await sb.rpc("split_leave_with_toil", {
+      p_leave_id: SPLIT_LEAVE_ID, p_annual_leave_ranges: alRanges, p_toil_ranges: toilRanges, p_note: note,
+    });
+    if (error) throw error;
+    closeSplitLeaveModal(); closeDetailModal(); await refreshCalendar();
+  } catch (err) {
+    showMsg(msg, err.message, "error");
+  } finally {
+    btn.disabled = false; btn.textContent = "Approve split";
+  }
+}
+
+/* ---------------- Amend TOIL times modal ---------------- */
+let AMEND_TOIL_PICKER = null;
+let AMEND_TOIL_ID = null;
+// Which ranges column applies for a given part-day leave_type — used
+// both to pre-fill the picker and to know which field to read back.
+function rangesFieldFor(leaveType) {
+  if (leaveType === "toil_part_day") return "toil_ranges";
+  if (leaveType === "annual_part_day") return "annual_leave_ranges";
+  if (leaveType === "study_leave") return "study_ranges";
+  return null;
+}
+
+function doAmendToilRanges(id) {
+  const r = REQUESTS.find(x => x.id === id);
+  if (!r) return;
+  AMEND_TOIL_ID = id;
+  const field = rangesFieldFor(r.leave_type);
+  document.getElementById("amendToilTitle").textContent =
+    r.leave_type === "toil_part_day" ? "Amend TOIL times"
+    : r.leave_type === "annual_part_day" ? "Amend Annual Leave times"
+    : "Amend Study Leave times";
+  document.getElementById("amendToilMsg").innerHTML = "";
+  document.getElementById("amendToilNote").value = "";
+  AMEND_TOIL_PICKER = createTimeRangePicker(document.getElementById("amendToilPicker"), (field && r[field]) || []);
+  document.getElementById("amendToilOverlay").style.display = "flex";
+}
+function closeAmendToilModal() { document.getElementById("amendToilOverlay").style.display = "none"; }
+
+async function saveAmendToilRanges() {
+  const msg = document.getElementById("amendToilMsg");
+  const btn = document.getElementById("amendToilSaveBtn");
+  const ranges = AMEND_TOIL_PICKER ? AMEND_TOIL_PICKER.getRanges() : [];
+  if (!ranges.length) {
+    showMsg(msg, "Please select at least one time range.", "error");
+    return;
+  }
+  const note = document.getElementById("amendToilNote").value.trim();
+  btn.disabled = true; btn.textContent = "Saving…";
+  try {
+    const { error } = await sb.rpc("amend_leave_ranges", {
+      p_leave_id: AMEND_TOIL_ID, p_new_ranges: ranges, p_note: note || null,
+    });
+    if (error) throw error;
+    closeAmendToilModal(); closeDetailModal(); await refreshCalendar();
+  } catch (err) {
+    showMsg(msg, err.message, "error");
+  } finally {
+    btn.disabled = false; btn.textContent = "Save";
+  }
+}
+
+function doEdit(id) {
+  const r = REQUESTS.find(x => x.id === id); if (!r) return;
+  const p = profileById(r.user_id);
+  openLeaveTypeModal(r, { mode: "full", who: p ? p.full_name : "", onDone: async () => { closeDetailModal(); await refreshCalendar(); } });
+}
+function doChangeType(id) {
+  const r = REQUESTS.find(x => x.id === id); if (!r) return;
+  const p = profileById(r.user_id);
+  openLeaveTypeModal(r, { mode: "approver", who: p ? p.full_name : "", onDone: async () => { closeDetailModal(); await refreshCalendar(); } });
+}
+async function doDelete(id) {
+  const note = await uiPrompt(
+    "A note is required to delete this leave request. Why is it being removed?", "",
+    { required: true, title: "Delete leave", type: "textarea" }
+  );
+  if (!note || !note.trim()) return;
+  const msg = document.getElementById("detMsg");
+  try {
+    const { error } = await sb.rpc("delete_leave", { p_leave_id: id, p_note: note });
+    if (error) throw error;
+    closeDetailModal(); await refreshCalendar();
+  } catch (err) { showMsg(msg, err.message, "error"); }
+}
+</script>
+</body>
+</html>

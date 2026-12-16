@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self' https://*.supabase.co; img-src 'self' data: https://*.supabase.co; object-src 'none'; base-uri 'none'; frame-ancestors 'none';">
+<title>Sign in — Pharmacy Portal</title>
+<script>
+// Applies the last-known colour theme/mode (cached by applyTheme()/
+// applyColorMode() in shared.js) before first paint, so a user who
+// picked Dark or Inverted — or a non-default accent theme — doesn't
+// see a flash of the default-look page while their profile loads. The
+// profile itself (fetched in requireAuth()) remains the source of
+// truth and corrects this on every page load.
+// Colour theme (and seasonal animations) only apply after sign-in, so this page never uses it.
+(function(){try{var m=localStorage.getItem('lm_color_mode');if(m)document.documentElement.setAttribute('data-color-mode',m);}catch(e){}})();
+</script>
+<link rel="stylesheet" href="shared.css">
+<script src="vendor/supabase-js-2.45.4.min.js"></script>
+<style>
+  *{box-sizing:border-box;}
+  html,body{height:100%;}
+  body{margin:0;min-height:100vh;display:flex;flex-direction:column;overflow:hidden;}
+
+  /* ---- ED&G lockup (bottom-right) — fixed brand identity, stays the
+     same regardless of which accent theme is active. ---- */
+  .edg-brand{display:block;position:fixed;right:40px;bottom:28px;z-index:6;text-align:right;text-decoration:none;cursor:pointer;animation:edgFadeUp .6s .5s ease both;}
+  .edg-brand .mark{font-size:30px;font-weight:800;color:#1a2744;line-height:1;}
+  .edg-brand .mark .amp{color:#12a0ad;}
+  .edg-brand .mark .tm{font-size:12px;font-weight:700;vertical-align:super;margin-left:1px;}
+  .edg-brand .name{margin-top:3px;font-size:12.5px;font-weight:700;color:#1a2744;}
+  .edg-brand .rule{height:3px;margin-top:7px;border-radius:2px;overflow:hidden;display:flex;}
+  .edg-brand .rule span{flex:1;}
+  .edg-brand .rule span:nth-child(1){background:#1a2744;}
+  .edg-brand .rule span:nth-child(2){background:#12a0ad;}
+  .edg-brand .rule span:nth-child(3){background:#4caf50;}
+  @media (max-width:520px){.edg-brand{right:20px;bottom:18px;}.edg-brand .mark{font-size:24px;}}
+
+  /* ---- Hero band with drifting triangles — the app's decorative
+     login backdrop. Unlike the ED&G mark above, these ARE driven by
+     the active accent theme (--navy/--navy-light/--teal/--teal-light/
+     --honey/--honey-dark, all defined in shared.css and overridden per
+     data-theme), so picking Forest, Halloween, Christmas etc. still
+     recolours the login screen rather than freezing it to one look. ---- */
+  .hero-band{background:linear-gradient(160deg,var(--grey-bg) 0%,var(--surface) 45%,var(--surface-alt) 100%);position:relative;overflow:hidden;padding:40px 32px;display:flex;flex-direction:column;align-items:center;justify-content:center;flex:1;}
+  :root[data-color-mode="dark"] .hero-band,
+  :root[data-color-mode="inverted"] .hero-band{background:var(--grey-bg);}
+  :root[data-color-mode="dark"] .hero-band .tri,
+  :root[data-color-mode="dark"] .hero-band .orb,
+  :root[data-color-mode="dark"] .hero-band .particle,
+  :root[data-color-mode="dark"] .hero-band .light-beam,
+  :root[data-color-mode="inverted"] .hero-band .tri,
+  :root[data-color-mode="inverted"] .hero-band .orb,
+  :root[data-color-mode="inverted"] .hero-band .particle,
+  :root[data-color-mode="inverted"] .hero-band .light-beam{display:none;}
+
+  @keyframes triRight{
+    0%  {transform:translateX(-120vw) scaleY(1)    scaleX(1);   clip-path:polygon(5% 100%,95% 100%,18% 0%);}
+    25% {transform:translateX(-60vw)  scaleY(1.3)  scaleX(1.15);clip-path:polygon(3% 100%,92% 100%,32% 0%);}
+    50% {transform:translateX(0vw)    scaleY(0.82) scaleX(0.9); clip-path:polygon(7% 100%,97% 100%,22% 0%);}
+    75% {transform:translateX(60vw)   scaleY(1.2)  scaleX(1.2); clip-path:polygon(2% 100%,90% 100%,38% 0%);}
+    100%{transform:translateX(120vw)  scaleY(1)    scaleX(1);   clip-path:polygon(5% 100%,95% 100%,18% 0%);}
+  }
+  @keyframes triLeft{
+    0%  {transform:translateX(120vw)  scaleY(1)    scaleX(1);   clip-path:polygon(95% 100%,5% 100%,62% 0%);}
+    25% {transform:translateX(60vw)   scaleY(0.8)  scaleX(1.25);clip-path:polygon(97% 100%,3% 100%,44% 0%);}
+    50% {transform:translateX(0vw)    scaleY(1.35) scaleX(0.82);clip-path:polygon(92% 100%,8% 100%,70% 0%);}
+    75% {transform:translateX(-60vw)  scaleY(0.9)  scaleX(1.1); clip-path:polygon(98% 100%,4% 100%,55% 0%);}
+    100%{transform:translateX(-120vw) scaleY(1)    scaleX(1);   clip-path:polygon(95% 100%,5% 100%,62% 0%);}
+  }
+  .tri{position:absolute;bottom:-1px;}
+  .tri-a{left:-5%;width:50%;height:165px;background:var(--navy-light);opacity:0.5;transform-origin:bottom left;animation:triRight 180s linear infinite;animation-delay:0s;}
+  .tri-b{left:-5%;width:50%;height:125px;background:var(--teal-light);opacity:0.55;transform-origin:bottom left;animation:triRight 180s linear infinite;animation-delay:-90s;}
+  .tri-c{right:-5%;width:48%;height:145px;background:var(--teal);opacity:0.45;transform-origin:bottom right;animation:triLeft 216s linear infinite;animation-delay:0s;}
+  .tri-d{right:-5%;width:36%;height:105px;background:var(--honey);opacity:0.4;transform-origin:bottom right;animation:triLeft 216s linear infinite;animation-delay:-108s;}
+  .tri-e{left:-5%;width:44%;height:150px;background:var(--navy);opacity:0.35;transform-origin:bottom left;animation:triRight 180s linear infinite;animation-delay:-60s;}
+  .tri-f{right:-5%;width:32%;height:118px;background:var(--honey-dark);opacity:0.4;transform-origin:bottom right;animation:triLeft 216s linear infinite;animation-delay:-72s;}
+
+  /* ---- Glowing orbs — subtle ambient colour, not theme-bound (kept
+     as blue/green rgba so they stay a soft glow under any theme rather
+     than needing an rgba variant of every theme colour). ---- */
+  .orb{position:absolute;border-radius:50%;filter:blur(60px);pointer-events:none;opacity:0;animation:orbPulse var(--dur) ease-in-out infinite var(--delay);z-index:1;}
+  .orb1{width:320px;height:320px;background:rgba(95,182,224,0.30);top:10%;left:15%;--dur:7s;--delay:0s;}
+  .orb2{width:260px;height:260px;background:rgba(76,175,80,0.20);top:30%;right:10%;--dur:9s;--delay:2s;}
+  .orb3{width:200px;height:200px;background:rgba(18,160,173,0.18);bottom:20%;left:40%;--dur:11s;--delay:4s;}
+  .orb4{width:180px;height:180px;background:rgba(159,208,238,0.35);bottom:30%;right:25%;--dur:8s;--delay:1s;}
+  @keyframes orbPulse{0%{opacity:0;transform:scale(0.9);}40%{opacity:1;transform:scale(1.08);}70%{opacity:0.6;transform:scale(0.95);}100%{opacity:0;transform:scale(0.9);}}
+
+  /* ---- Floating particles ---- */
+  .particle{position:absolute;border-radius:50%;pointer-events:none;z-index:1;}
+  @keyframes floatUp1{0%{transform:translateY(0) translateX(0);opacity:0;}10%{opacity:1;}90%{opacity:0.6;}100%{transform:translateY(-100vh) translateX(20px);opacity:0;}}
+  @keyframes floatUp2{0%{transform:translateY(0) translateX(0);opacity:0;}10%{opacity:0.7;}90%{opacity:0.3;}100%{transform:translateY(-100vh) translateX(-30px);opacity:0;}}
+  @keyframes floatUp3{0%{transform:translateY(0) translateX(0);opacity:0;}15%{opacity:0.9;}85%{opacity:0.4;}100%{transform:translateY(-100vh) translateX(15px);opacity:0;}}
+  @keyframes bobble{0%,100%{transform:translateY(0);}50%{transform:translateY(-18px);}}
+
+  /* ---- Light beams ---- */
+  .light-beam{position:absolute;top:-20%;width:2px;pointer-events:none;z-index:1;border-radius:2px;}
+  @keyframes beamFall{0%{transform:translateY(-10%) scaleX(1);opacity:0;}15%{opacity:1;}85%{opacity:0.6;}100%{transform:translateY(120vh) scaleX(1.4);opacity:0;}}
+
+  @keyframes edgFadeUp{from{opacity:0;transform:translateY(16px);}to{opacity:1;transform:translateY(0);}}
+
+  @media (prefers-reduced-motion:reduce){
+    .tri,.orb,.particle,.light-beam{animation:none;}
+  }
+
+  /* ---- Split layout: brand panel (left) + sign-in panel (right) ---- */
+  .split{display:flex;flex:1;min-height:0;}
+  .split .hero-band{padding:56px;align-items:flex-start;justify-content:space-between;}
+  .brand-side{position:relative;z-index:5;display:flex;flex-direction:column;justify-content:space-between;height:100%;width:100%;opacity:0;animation:edgFadeUp .6s .2s ease both;}
+  .brand-side .name{font-size:34px;font-weight:800;color:var(--heading-color);letter-spacing:.01em;}
+  .brand-side .sub{margin-top:4px;font-size:13px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--teal);}
+  .brand-side .tagline{font-size:40px;line-height:1.1;font-weight:800;color:var(--heading-color);max-width:400px;margin-bottom:60px;}
+
+  .brand-side .name .tm{font-size:14px;font-weight:700;vertical-align:super;margin-left:2px;}
+  /* Live status: green light, checked against the backend; turns amber if it can't be reached */
+  .live{display:inline-flex;align-items:center;gap:8px;margin-top:14px;padding:4px 12px 4px 10px;border-radius:999px;background:rgba(46,160,67,.12);border:1px solid rgba(46,160,67,.35);font-size:12.5px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:#1b6b2f;}
+  .live i{width:9px;height:9px;border-radius:50%;background:#2ea043;box-shadow:0 0 0 0 rgba(46,160,67,.6);animation:livePulse 2s ease-out infinite;}
+  .live.down{background:rgba(180,83,9,.12);border-color:rgba(180,83,9,.4);color:#8a4a07;}
+  .live.down i{background:#d97706;animation:none;}
+  @keyframes livePulse{0%{box-shadow:0 0 0 0 rgba(46,160,67,.55);}70%{box-shadow:0 0 0 8px rgba(46,160,67,0);}100%{box-shadow:0 0 0 0 rgba(46,160,67,0);}}
+  @media (prefers-reduced-motion:reduce){.live i{animation:none;}}
+  :root[data-color-mode="dark"] .live,:root[data-color-mode="inverted"] .live{color:#7ee787;}
+  :root[data-color-mode="dark"] .live.down,:root[data-color-mode="inverted"] .live.down{color:#fbbf24;}
+
+  /* Trust logo (SVG uploaded by the Developer in Admin → Appearance), centred in the left panel */
+  .trust-logo{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:5;display:flex;align-items:center;justify-content:center;width:min(432px,80%);opacity:0;animation:logoIn .6s .4s ease both;}
+  @keyframes logoIn{from{opacity:0;}to{opacity:1;}}
+  .trust-logo[hidden]{display:none;}
+  .trust-logo img{max-width:100%;max-height:270px;display:block;}
+  :root[data-color-mode="dark"] .trust-logo,:root[data-color-mode="inverted"] .trust-logo{background:#fff;padding:18px 22px;border-radius:12px;}
+
+  .form-panel{flex:0 0 480px;background:var(--navy);color:#fff;display:flex;align-items:center;justify-content:center;padding:48px;box-sizing:border-box;position:relative;z-index:5;}
+  .login-wrap{width:100%;max-width:340px;opacity:0;animation:edgFadeUp .6s .3s ease both;}
+  .login-wrap h1{margin:0;font-size:30px;font-weight:800;color:#fff;}
+  .login-wrap .lead{margin:6px 0 22px;font-size:15px;color:#c7d0e4;}
+  .form-panel label{color:#fff;font-weight:700;}
+  .form-panel input{background:rgba(255,255,255,.07);border:1.5px solid #4a5d88;color:#fff;}
+  .form-panel input:focus{border-color:#5fd4de;outline:none;box-shadow:0 0 0 3px rgba(95,212,222,.3);}
+  .form-panel button.primary{background:#2ec4d1;color:#06202a;font-weight:800;}
+  .form-panel button.primary:hover{background:#5fd4de;}
+  .form-panel p.small{color:#c7d0e4;}
+  .form-panel a{color:#5fd4de;font-weight:700;}
+  .form-panel a:hover{color:#fff;}
+
+  /* ED&G lockup sits on the dark panel, so it uses the light variant */
+  .edg-brand .mark{color:#fff;}
+  .edg-brand .mark .amp{color:#5fd4de;}
+  .edg-brand .name{color:#e8edf7;}
+  .edg-brand .rule span:nth-child(1){background:#7fd3da;}
+
+  :root[data-color-mode="dark"] .form-panel,
+  :root[data-color-mode="inverted"] .form-panel{background:var(--surface);color:var(--text);border-left:1px solid var(--border);}
+  :root[data-color-mode="dark"] .login-wrap h1,
+  :root[data-color-mode="inverted"] .login-wrap h1,
+  :root[data-color-mode="dark"] .form-panel label,
+  :root[data-color-mode="inverted"] .form-panel label{color:var(--heading-color);}
+  :root[data-color-mode="dark"] .login-wrap .lead,
+  :root[data-color-mode="inverted"] .login-wrap .lead,
+  :root[data-color-mode="dark"] .form-panel p.small,
+  :root[data-color-mode="inverted"] .form-panel p.small{color:var(--text-muted);}
+  :root[data-color-mode="dark"] .form-panel input,
+  :root[data-color-mode="inverted"] .form-panel input{background:var(--surface-alt);border-color:var(--border);color:var(--text);}
+  :root[data-color-mode="dark"] .form-panel button.primary,
+  :root[data-color-mode="inverted"] .form-panel button.primary{background:var(--teal);color:#fff;}
+  :root[data-color-mode="dark"] .form-panel a,
+  :root[data-color-mode="inverted"] .form-panel a{color:var(--teal);}
+  :root[data-color-mode="dark"] .edg-brand .mark,
+  :root[data-color-mode="inverted"] .edg-brand .mark,
+  :root[data-color-mode="dark"] .edg-brand .name,
+  :root[data-color-mode="inverted"] .edg-brand .name{color:var(--heading-color);}
+
+  /* Narrow screens: panels stack (brand strip on top, form below), tagline dropped */
+  @media (max-width:860px){
+    body{overflow:auto;}
+    .split{flex-direction:column;}
+    .split .hero-band{flex:0 0 auto;padding:28px 24px;}
+    .brand-side .tagline{display:none;}
+    .trust-logo{position:static;transform:none;margin:14px 0 0;width:auto;}
+    .trust-logo img{max-height:64px;}
+    .form-panel{flex:1 0 auto;padding:36px 20px;}
+    .edg-brand{position:static;margin:0;padding:20px 24px;background:var(--surface);}
+    .edg-brand .mark{color:#1a2744;}
+    .edg-brand .mark .amp{color:#12a0ad;}
+    .edg-brand .name{color:#1a2744;}
+    .edg-brand .rule span:nth-child(1){background:#1a2744;}
+    :root[data-color-mode="dark"] .edg-brand .rule span:nth-child(1),
+    :root[data-color-mode="inverted"] .edg-brand .rule span:nth-child(1){background:var(--heading-color);}
+  }
+</style>
+</head>
+<body>
+
+<div class="split">
+<div class="hero-band">
+  <div class="tri tri-a"></div>
+  <div class="tri tri-b"></div>
+  <div class="tri tri-c"></div>
+  <div class="tri tri-d"></div>
+  <div class="tri tri-e"></div>
+  <div class="tri tri-f"></div>
+
+  <div class="orb orb1"></div>
+  <div class="orb orb2"></div>
+  <div class="orb orb3"></div>
+  <div class="orb orb4"></div>
+
+  <div class="light-beam" style="left:12%;height:60%;background:linear-gradient(to bottom,transparent,rgba(18,160,173,0.10),transparent);width:3px;animation:beamFall 14s linear infinite;animation-delay:0s"></div>
+  <div class="light-beam" style="left:34%;height:75%;background:linear-gradient(to bottom,transparent,rgba(95,182,224,0.14),transparent);width:2px;animation:beamFall 18s linear infinite;animation-delay:-5s"></div>
+  <div class="light-beam" style="left:62%;height:55%;background:linear-gradient(to bottom,transparent,rgba(76,175,80,0.10),transparent);width:4px;animation:beamFall 22s linear infinite;animation-delay:-9s"></div>
+  <div class="light-beam" style="left:84%;height:70%;background:linear-gradient(to bottom,transparent,rgba(76,175,80,0.12),transparent);width:2px;animation:beamFall 16s linear infinite;animation-delay:-3s"></div>
+
+  <div class="particle" style="width:4px;height:4px;background:rgba(95,182,224,0.6);bottom:5%;left:8%;animation:floatUp1 12s linear infinite,bobble 4s ease-in-out infinite;animation-delay:0s,0s"></div>
+  <div class="particle" style="width:3px;height:3px;background:rgba(76,175,80,0.7);bottom:5%;left:20%;animation:floatUp2 16s linear infinite,bobble 6s ease-in-out infinite;animation-delay:-4s,-1s"></div>
+  <div class="particle" style="width:5px;height:5px;background:rgba(18,160,173,0.45);bottom:5%;left:33%;animation:floatUp3 14s linear infinite,bobble 5s ease-in-out infinite;animation-delay:-8s,-2s"></div>
+  <div class="particle" style="width:3px;height:3px;background:rgba(76,175,80,0.6);bottom:5%;left:45%;animation:floatUp1 18s linear infinite,bobble 7s ease-in-out infinite;animation-delay:-2s,-3s"></div>
+  <div class="particle" style="width:4px;height:4px;background:rgba(95,182,224,0.55);bottom:5%;left:57%;animation:floatUp2 13s linear infinite,bobble 4.5s ease-in-out infinite;animation-delay:-6s,-1.5s"></div>
+  <div class="particle" style="width:6px;height:6px;background:rgba(18,160,173,0.45);bottom:5%;left:68%;animation:floatUp3 20s linear infinite,bobble 6.5s ease-in-out infinite;animation-delay:-10s,-0.5s"></div>
+  <div class="particle" style="width:3px;height:3px;background:rgba(159,208,238,0.8);bottom:5%;left:76%;animation:floatUp1 15s linear infinite,bobble 5.5s ease-in-out infinite;animation-delay:-3s,-2.5s"></div>
+  <div class="particle" style="width:4px;height:4px;background:rgba(76,175,80,0.55);bottom:5%;left:84%;animation:floatUp2 17s linear infinite,bobble 4s ease-in-out infinite;animation-delay:-7s,-1s"></div>
+  <div class="particle" style="width:5px;height:5px;background:rgba(18,160,173,0.5);bottom:5%;left:91%;animation:floatUp3 11s linear infinite,bobble 6s ease-in-out infinite;animation-delay:-1s,-3.5s"></div>
+  <div class="particle" style="width:3px;height:3px;background:rgba(95,182,224,0.5);bottom:5%;left:4%;animation:floatUp1 19s linear infinite,bobble 5s ease-in-out infinite;animation-delay:-5s,-2s"></div>
+
+  <div class="brand-side">
+    <div>
+      <div class="name">Pharmacy Portal<span class="tm">&trade;</span></div>
+      <div class="sub">by ED&amp;G&trade;</div>
+      <div class="live" id="liveBadge" role="status" aria-live="polite"><i aria-hidden="true"></i><span id="liveText">Live</span></div>
+    </div>
+    <div class="trust-logo" id="trustLogoWrap" hidden><img id="trustLogo" alt="Trust logo"></div>
+    <div class="tagline">Your team, your rota, your week.</div>
+  </div>
+</div>
+
+<div class="form-panel">
+  <div class="login-wrap">
+    <h1>Sign in</h1>
+    <p class="lead">Welcome back</p>
+    <div id="msg"></div>
+    <form id="loginForm">
+      <label>User ID</label>
+      <input type="text" id="userId" autocomplete="username" required>
+      <label>Password</label>
+      <input type="password" id="password" autocomplete="current-password" required>
+      <div style="margin-top:18px;">
+        <button type="submit" class="primary" style="width:100%;" id="submitBtn">Sign in</button>
+      </div>
+    </form>
+    <p class="small center" style="margin-top:14px;">
+      <a href="forgot-password.html">Forgotten your password?</a>
+    </p>
+    <p class="small center" style="margin-top:10px;">
+      <a href="https://home.edandg.com/" target="_blank" rel="noopener noreferrer">Learn more</a>
+    </p>
+  </div>
+</div>
+</div>
+
+<a class="edg-brand" href="https://home.edandg.com/" target="_blank" rel="noopener noreferrer" aria-label="ED&amp;G — visit home.edandg.com">
+  <div class="mark">ED<span class="amp">&amp;</span>G<span class="tm">&trade;</span></div>
+  <div class="name">Evolve Digital &amp; Governance</div>
+  <div class="rule"><span></span><span></span><span></span></div>
+</a>
+
+<script src="shared.js"></script>
+<script>
+const params = new URLSearchParams(window.location.search);
+if (params.get("err") === "inactive") {
+  showMsg(document.getElementById("msg"), "Your account is not active. Contact a Clinical Team Lead.", "error");
+}
+
+document.getElementById("loginForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const msg = document.getElementById("msg");
+  const btn = document.getElementById("submitBtn");
+  const userId = document.getElementById("userId").value.trim().toLowerCase();
+  const password = document.getElementById("password").value;
+  btn.disabled = true; btn.textContent = "Signing in…";
+  msg.innerHTML = "";
+
+  try {
+    // The email itself is never resolved or returned to the browser —
+    // this edge function looks it up and signs in entirely server-side,
+    // handing back only session tokens. A nonexistent User ID, an
+    // inactive account, and a wrong password all get the identical
+    // generic error, so this can't be used to probe which accounts exist.
+    const res = await fetch(`${EDGE_FUNCTIONS_URL}/login-with-user-id`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", apikey: SUPABASE_ANON_KEY },
+      body: JSON.stringify({ user_id: userId, password }),
+    });
+    const result = await res.json();
+    if (res.status === 429 || result.locked) {
+      startLock(Number(result.retry_after) || 300);
+      return;
+    }
+    if (!res.ok || !result.access_token) {
+      throw new Error(result.error || "Sign in failed.");
+    }
+
+    const { error } = await sb.auth.setSession({
+      access_token: result.access_token,
+      refresh_token: result.refresh_token,
+    });
+    if (error) throw error;
+
+    badRuns = 0;
+    try { localStorage.removeItem("lm_dash_seen"); } catch (e) {}
+    window.location.href = "portal.html";
+  } catch (err) {
+    // A network failure or a gateway error page (not JSON) is an outage, not a wrong password.
+    if (err instanceof TypeError || err instanceof SyntaxError || isOutageError(err)) { showOutage(); return; }
+    showMsg(msg, "Sign in failed — check your User ID and password.", "error");
+    // small, growing pause after the third miss in a row (the server enforces the real limit)
+    badRuns++;
+    if (badRuns >= 3) { startLock(Math.min(2 ** (badRuns - 2), 30), true); }
+  } finally {
+    if (!lockTimer) { btn.disabled = false; btn.textContent = "Sign in"; }
+  }
+});
+
+// Lock-out / cooldown: disables the button with a visible countdown.
+let badRuns = 0, lockTimer = null;
+function startLock(seconds, soft) {
+  const btn = document.getElementById("submitBtn"), msg = document.getElementById("msg");
+  clearInterval(lockTimer);
+  const end = Date.now() + seconds * 1000;
+  if (!soft) showMsg(msg, "Too many sign-in attempts. Please wait before trying again.", "error");
+  const tick = () => {
+    const left = Math.max(0, Math.ceil((end - Date.now()) / 1000));
+    if (left <= 0) { clearInterval(lockTimer); lockTimer = null; btn.disabled = false; btn.textContent = "Sign in"; return; }
+    btn.disabled = true;
+    btn.textContent = left >= 60 ? `Try again in ${Math.ceil(left / 60)} min` : `Try again in ${left}s`;
+  };
+  btn.disabled = true; lockTimer = setInterval(tick, 500); tick();
+}
+
+// Live indicator: reflects whether the backend actually answers.
+(async () => {
+  const ok = await backendReachable();
+  const badge = document.getElementById("liveBadge");
+  if (!ok) { badge.classList.add("down"); document.getElementById("liveText").textContent = "Unavailable"; }
+})();
+
+// Trust logo: public SVG in the "branding" bucket; stays hidden until it actually loads.
+(() => {
+  const img = document.getElementById("trustLogo");
+  img.onload = () => { document.getElementById("trustLogoWrap").hidden = false; };
+  img.onerror = () => { document.getElementById("trustLogoWrap").hidden = true; };
+  img.src = `${SUPABASE_URL}/storage/v1/object/public/branding/trust-logo.svg`;
+})();
+
+(async () => {
+  const session = await getSession();
+  if (session) window.location.href = "portal.html";
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,725 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self' https://*.supabase.co; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none';">
+<title>Huddle Board — Pharmacy Portal</title>
+<script>
+// Applies the last-known colour theme/mode before first paint (see shared.js).
+(function(){try{var m=localStorage.getItem('lm_color_mode'),t=localStorage.getItem('lm_theme');if(m)document.documentElement.setAttribute('data-color-mode',m);if(t)document.documentElement.setAttribute('data-theme',t);}catch(e){}})();
+</script>
+<link rel="stylesheet" href="shared.css?v=202611132100">
+<script src="vendor/supabase-js-2.45.4.min.js"></script>
+<style>
+  .hb-toolbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;}
+  .hb-toolbar .tabs{margin:0;}
+  .hb-toolbar .spacer{flex:1;}
+  .hb-search{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap;}
+  .hb-search input{flex:1;min-width:220px;}
+  .post{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:18px 20px;margin-bottom:14px;}
+  .post.pinned{border-left:5px solid var(--honey);}
+  .post h3{margin:0 0 6px;font-size:18px;}
+  .post-meta{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12px;color:var(--text-muted);margin-bottom:10px;}
+  .site-tag{display:inline-block;padding:1px 8px;border-radius:12px;font-size:11px;font-weight:600;background:var(--navy);color:#fff;}
+  .site-tag.st_richards{background:var(--teal);}
+  .pin-tag{display:inline-block;padding:1px 8px;border-radius:12px;font-size:11px;font-weight:700;background:var(--honey);color:#1f2430;}
+  .rt-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:2px 0 6px;}
+  .rt-bar button{width:auto;margin:0;padding:5px 12px;min-width:36px;}
+  .rt-sep{width:1px;align-self:stretch;background:var(--border);margin:0 2px;}
+  .rt-colwrap{position:relative;display:inline-block;}
+  .rt-pop{position:absolute;top:calc(100% + 4px);left:0;z-index:30;background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:8px;box-shadow:0 8px 24px rgba(0,0,0,.25);display:grid;grid-template-columns:repeat(4,30px);gap:6px;}
+  .rt-pop button{width:30px;height:30px;min-width:0;padding:0;border-radius:6px;border:2px solid rgba(0,0,0,.2);cursor:pointer;margin:0;}
+  .rt-pop .rt-none{grid-column:1/-1;width:auto;height:auto;padding:4px 8px;font-size:12px;border:1px solid var(--border);background:var(--surface-alt);color:inherit;}
+  .rt-preview{border:1px dashed var(--border);border-radius:8px;padding:10px;min-height:9em;background:var(--surface-alt);}
+  .rt-link{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 6px;padding:8px;border:1px solid var(--border);border-radius:8px;background:var(--surface-alt);}
+  .rt-link input{flex:1 1 240px;margin:0;}
+  .rt-link button{width:auto;margin:0;}
+  .post-body a,.comment .txt a{text-decoration:underline;}
+  .post-body{white-space:pre-wrap;word-wrap:break-word;font-size:14px;line-height:1.55;}
+  .post-body.clamped{max-height:9.5em;overflow:hidden;-webkit-mask-image:linear-gradient(#000 70%,transparent);mask-image:linear-gradient(#000 70%,transparent);}
+  .post-files{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;}
+  .file-chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--border);background:var(--surface-alt);color:var(--text);border-radius:8px;padding:6px 10px;font-size:12.5px;cursor:pointer;}
+  .file-chip:hover{border-color:var(--navy);}
+  .file-chip svg{width:16px;height:16px;color:var(--rejected);flex:none;}
+  .post-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px;border-top:1px solid var(--border);padding-top:12px;}
+  .post-actions button{padding:5px 10px;font-size:12px;}
+  .link-btn{background:none;border:none;padding:0;color:var(--teal-light);cursor:pointer;font-size:12.5px;margin-top:6px;}
+  .picked-files .row{display:flex;align-items:center;gap:8px;font-size:13px;padding:4px 0;border-bottom:1px solid var(--border);}
+  .picked-files .row span.name{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .site-checks{display:flex;gap:18px;flex-wrap:wrap;margin:4px 0;}
+  .site-checks label{display:flex;align-items:center;gap:6px;font-weight:400;margin:0;}
+  .site-checks input,.pin-check input{width:auto;}
+  .pin-check{display:flex;align-items:center;gap:6px;font-weight:400;margin-top:12px;}
+  .react-bar{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:14px;}
+  .react-add{position:relative;display:inline-block;}
+  .react-pop{display:none;position:absolute;left:0;bottom:calc(100% + 6px);z-index:30;background:var(--surface);border:1px solid var(--border);border-radius:24px;box-shadow:0 6px 22px rgba(0,0,0,.25);padding:5px 8px;gap:2px;white-space:nowrap;}
+  .react-pop.show{display:flex;animation:popIn .12s ease both;}
+  .react-pop button{background:none;border:none;font-size:22px;padding:2px 5px;cursor:pointer;border-radius:50%;line-height:1.2;transition:transform .1s;}
+  .react-pop button:hover{transform:scale(1.35);}
+  .react-pop button.mine{background:var(--surface-alt);}
+  .react-btn.add{padding:3px 9px;color:var(--text-muted);}
+  .comment .react-bar{margin-top:5px;}
+  .comment .react-btn{font-size:13px;padding:1px 8px;}
+  @keyframes popIn{from{opacity:0;transform:translateY(4px) scale(.96)}to{opacity:1;transform:none}}
+  @media (prefers-reduced-motion:reduce){.react-pop.show{animation:none}}
+  .react-btn{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--border);background:var(--surface-alt);color:var(--text);border-radius:18px;padding:3px 10px;font-size:15px;cursor:pointer;line-height:1.4;}
+  .react-btn .n{font-size:12px;font-weight:600;min-width:6px;}
+  .react-btn:hover{border-color:var(--teal);}
+  .react-btn.mine{background:var(--teal-light);border-color:var(--teal);color:#fff;}
+  .react-btn.mine .n{color:#fff;}
+  .comments-toggle{margin-left:auto;font-size:12.5px;}
+  .comments{margin-top:10px;border-top:1px solid var(--border);padding-top:10px;}
+  .comment{padding:7px 0;border-bottom:1px solid var(--border);font-size:13.5px;}
+  .comment .who{font-size:12px;color:var(--text-muted);display:flex;gap:8px;align-items:center;}
+  .comment .who button{margin-left:auto;font-size:11.5px;}
+  .comment .txt{white-space:pre-wrap;word-wrap:break-word;margin-top:2px;}
+  .comment-form{display:flex;gap:8px;margin-top:10px;align-items:flex-start;}
+  .comment-form textarea{flex:1;min-height:38px;margin:0;resize:vertical;}
+  body.ro-technician .react-add, body.ro-technician .comment-form{display:none !important;}
+  body.ro-technician .react-btn{pointer-events:none;}
+</style>
+</head>
+<body>
+<div class="topbar" id="topbar"></div>
+<div class="wrap">
+
+  <div class="card">
+    <div class="hb-toolbar">
+      <h1 style="margin:0;">Huddle Board</h1>
+      <div class="tabs" id="siteTabs" role="tablist" aria-label="Site"></div>
+      <span class="spacer"></span>
+      <button class="primary" id="newPostBtn" style="display:none;" onclick="openEditor()">+ New post</button>
+    </div>
+    <form class="hb-search" id="searchForm" role="search">
+      <input type="text" id="searchInput" placeholder="Search every post by keyword in the title or text…" aria-label="Search huddle posts" maxlength="200">
+      <button type="submit" class="primary">Search</button>
+      <button type="button" class="secondary" id="clearSearchBtn" style="display:none;">Clear</button>
+    </form>
+  </div>
+
+  <div id="listMsg"></div>
+  <p class="small" id="resultInfo" style="display:none;margin:0 0 10px;"></p>
+  <div id="posts"></div>
+  <div style="text-align:center;margin:10px 0 30px;">
+    <button class="secondary" id="moreBtn" style="display:none;">Load more</button>
+  </div>
+</div>
+
+<!-- New / edit post -->
+<div class="overlay" id="editorOverlay" style="display:none;">
+  <div class="modal modal-wide" style="max-height:92vh;overflow-y:auto;">
+    <h3 id="editorTitle">New post</h3>
+    <div id="editorMsg"></div>
+    <form id="editorForm">
+      <label for="pTitle">Title</label>
+      <input type="text" id="pTitle" maxlength="200" required>
+      <label for="pBody">Text</label>
+      <div class="rt-bar" role="toolbar" aria-label="Text formatting">
+        <button type="button" class="secondary rt-b" data-fmt="b" title="Bold (Ctrl/Cmd+B)" aria-label="Bold"><strong>B</strong></button>
+        <button type="button" class="secondary rt-b" data-fmt="i" title="Italic (Ctrl/Cmd+I)" aria-label="Italic"><em>I</em></button>
+        <button type="button" class="secondary rt-b" data-fmt="u" title="Underline (Ctrl/Cmd+U)" aria-label="Underline"><u>U</u></button>
+        <button type="button" class="secondary rt-b" data-fmt="s" title="Strikethrough" aria-label="Strikethrough"><s>S</s></button>
+        <span class="rt-sep"></span>
+        <span class="rt-colwrap"><button type="button" class="secondary rt-b" id="colorBtn" title="Text colour" aria-label="Text colour" aria-haspopup="true"><span style="border-bottom:3px solid #e5484d;font-weight:700;">A</span> &#9662;</button>
+          <div id="colorPop" class="rt-pop" style="display:none;"></div></span>
+        <button type="button" class="secondary rt-b" id="linkBtn" title="Highlight some text, then click (or press Ctrl/Cmd+K)">&#128279; Link</button>
+        <span class="rt-sep"></span>
+        <button type="button" class="secondary rt-b" id="previewBtn" aria-pressed="false">Preview</button>
+      </div>
+      <p class="small" style="margin:0 0 6px;">Highlight some text, then click a button. Formatting is saved as simple tags, e.g. <code>[b]bold[/b]</code> and links as <code>[text](address)</code>; use <strong>Preview</strong> to see the result.</p>
+      <div id="linkRow" class="rt-link" style="display:none;">
+        <span class="small" id="linkFor"></span>
+        <input type="text" id="linkUrl" placeholder="https://example.com" aria-label="Link address" autocomplete="off">
+        <button type="button" class="primary" id="linkOk">Apply</button>
+        <button type="button" class="secondary" id="linkCancel">Cancel</button>
+      </div>
+      <div id="linkMsg" class="small" style="color:#b91c1c;"></div>
+      <textarea id="pBody" rows="9" maxlength="20000"></textarea>
+      <div id="pPreview" class="post-body rt-preview" style="display:none;"></div>
+      <label>Post to</label>
+      <div class="site-checks">
+        <label><input type="checkbox" id="pWorthing"> Worthing Hospital</label>
+        <label><input type="checkbox" id="pStRichards"> St Richard's Hospital</label>
+      </div>
+      <label class="pin-check" id="pinRow"><input type="checkbox" id="pPinned"> Pin this post to the top</label>
+
+      <label style="margin-top:14px;">PDF attachments (optional, up to 10 MB each)</label>
+      <div id="existingFiles" class="picked-files"></div>
+      <div id="pickedFiles" class="picked-files"></div>
+      <input type="file" id="pFiles" accept="application/pdf,.pdf" multiple style="margin-top:6px;">
+
+      <div class="modal-actions">
+        <button type="button" class="secondary" onclick="closeEditor()">Cancel</button>
+        <button type="submit" class="primary" id="editorSaveBtn">Post</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script src="shared.js?v=202612021800"></script>
+<script>
+const BUCKET = "huddle-attachments";
+const PAGE = 20;
+const MAX_FILE = 10 * 1024 * 1024;
+const MAX_FILES = 10;
+const SITE_NAMES = { worthing: "Worthing", st_richards: "St Richard's" };
+const PDF_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 14h6M9 17h4"/></svg>`;
+
+let PROFILE = null;
+let DIR = [];
+let VIEW = "both";          // "both" | "worthing" | "st_richards"
+let QUERY = "";
+let POSTS = [];
+let OFFSET = 0;
+let HAS_MORE = false;
+let REQ = 0;                // guards against out-of-order responses
+const REACTIONS = [["heart", "\u2764\uFE0F", "Love"], ["thumbs_up", "\uD83D\uDC4D", "Thumbs up"], ["laugh", "\uD83D\uDE02", "Laughing"], ["sad", "\uD83D\uDE22", "Sad"], ["shocked", "\uD83D\uDE2E", "Shocked"]];
+const OPEN_COMMENTS = new Set();   // post ids whose comments are expanded
+
+// editor state
+let EDIT_ID = null;
+let EXISTING = [];          // attachments already on the post being edited
+let REMOVE_IDS = new Set();
+let NEW_FILES = [];         // File objects chosen but not yet uploaded
+
+(async () => {
+  PROFILE = await requireAuth(null);
+  if (!PROFILE) return;
+  if (canPostHuddle(PROFILE)) document.getElementById("newPostBtn").style.display = "";
+  if (isTechnicianRole(PROFILE) || isPharmacyAdmin(PROFILE)) document.body.classList.add("ro-technician");
+  VIEW = PROFILE.cross_site ? "both" : (PROFILE.primary_site || "both");
+  const { data } = await sb.rpc("get_name_directory");
+  DIR = data || [];
+  renderTabs();
+  wireEvents();
+  await load(true);
+})();
+
+function nameFor(id) {
+  const p = DIR.find(x => x.id === id);
+  return p ? p.full_name : "Unknown";
+}
+
+/* ---------- tabs / search ---------- */
+function renderTabs() {
+  const tabs = [["both", "Both sites"], ["worthing", "Worthing"], ["st_richards", "St Richard's"]];
+  document.getElementById("siteTabs").innerHTML = tabs.map(([k, label]) =>
+    `<button type="button" role="tab" aria-selected="${VIEW === k}" data-view="${k}" class="${VIEW === k ? "active" : ""}">${label}</button>`).join("");
+}
+
+function wireEvents() {
+  document.getElementById("siteTabs").addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-view]");
+    if (!b || b.dataset.view === VIEW) return;
+    VIEW = b.dataset.view;
+    renderTabs();
+    load(true);
+  });
+  document.getElementById("searchForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    QUERY = document.getElementById("searchInput").value.trim();
+    document.getElementById("clearSearchBtn").style.display = QUERY ? "" : "none";
+    load(true);
+  });
+  document.getElementById("clearSearchBtn").addEventListener("click", () => {
+    QUERY = "";
+    document.getElementById("searchInput").value = "";
+    document.getElementById("clearSearchBtn").style.display = "none";
+    load(true);
+  });
+  document.getElementById("moreBtn").addEventListener("click", () => load(false));
+  document.getElementById("posts").addEventListener("click", onPostClick);
+
+  document.getElementById("pFiles").addEventListener("change", onFilesPicked);
+  document.getElementById("pickedFiles").addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-rm-new]");
+    if (!b) return;
+    NEW_FILES.splice(parseInt(b.dataset.rmNew, 10), 1);
+    renderPicked();
+  });
+  document.getElementById("existingFiles").addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-rm-existing]");
+    if (!b) return;
+    REMOVE_IDS.add(b.dataset.rmExisting);
+    renderPicked();
+  });
+  document.getElementById("editorForm").addEventListener("submit", onEditorSubmit);
+}
+
+/* ---------- loading ---------- */
+async function load(reset) {
+  const msg = document.getElementById("listMsg");
+  const my = ++REQ;
+  if (reset) { OFFSET = 0; POSTS = []; }
+  msg.innerHTML = "";
+  const { data, error } = await sb.rpc("search_huddle_posts", {
+    p_query: QUERY || null,
+    p_site: VIEW === "both" ? null : VIEW,
+    p_limit: PAGE + 1,
+    p_offset: OFFSET,
+  });
+  if (my !== REQ) return;
+  if (error) { showMsg(msg, error.message, "error"); return; }
+
+  const rows = data || [];
+  HAS_MORE = rows.length > PAGE;
+  const page = rows.slice(0, PAGE);
+  const ids = page.map(p => p.id);
+  const files = {};
+  if (ids.length) {
+    const { data: att, error: aErr } = await sb.from("huddle_attachments").select("*").in("post_id", ids).order("created_at");
+    if (my !== REQ) return;
+    if (aErr) { showMsg(msg, aErr.message, "error"); return; }
+    (att || []).forEach(a => { (files[a.post_id] = files[a.post_id] || []).push(a); });
+  }
+  page.forEach(p => { p.attachments = files[p.id] || []; p.reactions = []; p.comments = []; });
+  await attachExtras(page, my);
+  if (my !== REQ) return;
+  POSTS = POSTS.concat(page);
+  OFFSET += page.length;
+  render();
+}
+
+// Reactions and comments for a set of posts (filled in place).
+async function attachExtras(posts, my) {
+  const ids = posts.map(p => p.id);
+  if (!ids.length) return;
+  const [r, c] = await Promise.all([
+    sb.from("huddle_reactions").select("post_id, user_id, emoji").in("post_id", ids),
+    sb.from("huddle_comments").select("id, post_id, body, created_by, created_at").in("post_id", ids).order("created_at"),
+  ]);
+  if (my !== undefined && my !== REQ) return;
+  const byPostR = {}, byPostC = {};
+  (r.data || []).forEach(x => (byPostR[x.post_id] = byPostR[x.post_id] || []).push(x));
+  (c.data || []).forEach(x => (byPostC[x.post_id] = byPostC[x.post_id] || []).push(x));
+  const cids = (c.data || []).map(x => x.id);
+  const byC = {};
+  if (cids.length) {
+    const cr = await sb.from("huddle_comment_reactions").select("comment_id, user_id, emoji").in("comment_id", cids);
+    (cr.data || []).forEach(x => (byC[x.comment_id] = byC[x.comment_id] || []).push(x));
+  }
+  if (my !== undefined && my !== REQ) return;
+  posts.forEach(p => {
+    p.reactions = byPostR[p.id] || [];
+    p.comments = (byPostC[p.id] || []).map(x => ({ ...x, reactions: byC[x.id] || [] }));
+  });
+}
+async function refreshPost(id) {
+  const post = POSTS.find(p => p.id === id);
+  if (!post) return;
+  await attachExtras([post]);
+  const art = document.querySelector(`.post[data-id="${id}"]`);
+  if (art) art.querySelector(".post-social").outerHTML = socialHtml(post);
+}
+
+// A reaction bar: only the reactions people have actually used are shown;
+// the smiley "+" button pops up the five choices.
+function reactionBar(list, kind, cid) {
+  const mine = new Set((list || []).filter(x => x.user_id === PROFILE.id).map(x => x.emoji));
+  const used = REACTIONS.map(([key, glyph, label]) => {
+    const who = (list || []).filter(x => x.emoji === key);
+    if (!who.length) return "";
+    const names = who.map(x => nameFor(x.user_id)).join(", ");
+    return `<button type="button" class="react-btn${mine.has(key) ? " mine" : ""}" data-act="${kind}" data-emoji="${key}" aria-pressed="${mine.has(key)}" aria-label="${label}" title="${escapeHtml(label + ": " + names)}"><span>${glyph}</span><span class="n">${who.length}</span></button>`;
+  }).join("");
+  const pop = REACTIONS.map(([key, glyph, label]) =>
+    `<button type="button" class="${mine.has(key) ? "mine" : ""}" data-act="${kind}" data-emoji="${key}" aria-label="${label}" title="${label}">${glyph}</button>`).join("");
+  return `${used}<span class="react-add"><button type="button" class="react-btn add" data-act="picker" aria-haspopup="true" aria-label="Add a reaction" title="Add a reaction">&#9786;&#xFE0E;+</button><span class="react-pop" role="menu">${pop}</span></span>`;
+}
+
+function socialHtml(p) {
+  const open = OPEN_COMMENTS.has(p.id), n = (p.comments || []).length;
+  const list = (p.comments || []).map(c => `
+      <div class="comment" data-cid="${c.id}">
+        <div class="who"><strong>${escapeHtml(nameFor(c.created_by))}</strong><span>${fmtDateTime(c.created_at)}</span>
+          ${(c.created_by === PROFILE.id || isSuperuserPlus(PROFILE)) ? `<button type="button" class="link-btn" data-act="delcomment" style="margin-top:0;">Delete</button>` : ""}</div>
+        <div class="txt">${linkify(escapeHtml(c.body))}</div>
+        <div class="react-bar">${reactionBar(c.reactions, "creact", c.id)}</div>
+      </div>`).join("");
+  return `<div class="post-social">
+    <div class="react-bar">${reactionBar(p.reactions, "react")}
+      <button type="button" class="link-btn comments-toggle" data-act="comments">${open ? "Hide comments" : (n ? `Comments (${n})` : "Comment")}</button>
+    </div>
+    ${open ? `<div class="comments">${list || `<p class="small" style="margin:0 0 6px;">No comments yet.</p>`}
+      <div class="comment-form"><textarea maxlength="2000" rows="1" placeholder="Write a comment…" aria-label="Write a comment"></textarea>
+        <button type="button" class="primary" data-act="addcomment" style="padding:6px 12px;font-size:12.5px;">Comment</button></div>
+    </div>` : ""}
+  </div>`;
+}
+
+function render() {
+  const info = document.getElementById("resultInfo");
+  if (QUERY) {
+    info.style.display = "";
+    info.textContent = POSTS.length
+      ? `${POSTS.length}${HAS_MORE ? "+" : ""} post${POSTS.length === 1 ? "" : "s"} matching "${QUERY}"`
+      : "";
+  } else info.style.display = "none";
+
+  const wrap = document.getElementById("posts");
+  if (!POSTS.length) {
+    wrap.innerHTML = `<div class="card"><p class="small" style="margin:0;">${QUERY ? "No posts match that search." : "No posts yet for this view."}</p></div>`;
+  } else {
+    wrap.innerHTML = POSTS.map(postHtml).join("");
+  }
+  document.getElementById("moreBtn").style.display = HAS_MORE ? "" : "none";
+}
+
+function linkify(escaped) {
+  // Input is already HTML-escaped. Only http(s) URLs become links.
+  // [highlighted text](https://address) becomes a link showing just the text.
+  const keep = [];
+  let out = escaped.replace(/\[((?:[^\[\]\n]|\[\/?(?:b|i|u|s)\]|\[color=#[0-9a-fA-F]{6}\]|\[\/color\]){1,300}?)\]\((https?:\/\/[^\s)<\[\]\u0000]+)\)/g, (m, text, url) => {
+    keep.push(`<a href="${url}" target="_blank" rel="noopener noreferrer">${text}</a>`);
+    return `\u0000${keep.length - 1}\u0000`;
+  });
+  out = out.replace(/\bhttps?:\/\/[^\s<\[\u0000]+/g, (u) => {
+    const trail = (u.match(/[.,;:!?)]+$/) || [""])[0];
+    const clean = trail ? u.slice(0, -trail.length) : u;
+    return `<a href="${clean}" target="_blank" rel="noopener noreferrer">${clean}</a>${trail}`;
+  });
+  out = out.replace(/\u0000(\d+)\u0000/g, (m, i) => keep[+i]);
+  return fmtMarkup(out);
+}
+// [b][i][u][s] and [color=#rrggbb] tags -> real formatting. Input is already HTML-escaped; output tags are fixed.
+function fmtMarkup(h) {
+  const TAG = { b: "strong", i: "em", u: "u", s: "s" };
+  for (let k = 0; k < 5; k++) {
+    const prev = h;
+    h = h.replace(/\[(b|i|u|s)\]([\s\S]*?)\[\/\1\]/g, (m, t, x) => `<${TAG[t]}>${x}</${TAG[t]}>`);
+    h = h.replace(/\[color=(#[0-9a-fA-F]{6})\]([\s\S]*?)\[\/color\]/g, (m, c, x) => `<span style="color:${c}">${x}</span>`);
+    if (h === prev) break;
+  }
+  return h;
+}
+
+function fmtSize(n) {
+  if (n < 1024) return `${n} B`;
+  if (n < 1048576) return `${Math.round(n / 1024)} KB`;
+  return `${(n / 1048576).toFixed(1)} MB`;
+}
+
+function postHtml(p) {
+  const isAuthor = canPostHuddle(PROFILE) && p.created_by === PROFILE.id;                      // only the author edits
+  const canDelete = canPostHuddle(PROFILE) && (p.created_by === PROFILE.id || isSuperuserPlus(PROFILE));
+  const long = (p.body || "").length > 450 || (p.body || "").split("\n").length > 8;
+  const sites = (p.sites || []).map(s => `<span class="site-tag ${s}">${escapeHtml(SITE_NAMES[s] || s)}</span>`).join("");
+  const files = (p.attachments || []).map(a =>
+    `<button type="button" class="file-chip" data-act="file" data-path="${escapeHtml(a.storage_path)}">${PDF_ICON}${escapeHtml(a.file_name)} <span class="small">(${fmtSize(a.size_bytes)})</span></button>`).join("");
+  return `
+    <article class="post ${p.pinned ? "pinned" : ""}" data-id="${p.id}">
+      <h3>${escapeHtml(p.title)}</h3>
+      <div class="post-meta">
+        ${p.pinned ? '<span class="pin-tag">Pinned</span>' : ""}
+        ${sites}
+        <span>${escapeHtml(nameFor(p.created_by))} &middot; ${fmtDateTime(p.created_at)}</span>
+      </div>
+      ${p.body ? `<div class="post-body ${long ? "clamped" : ""}">${linkify(escapeHtml(p.body))}</div>` : ""}
+      ${long ? `<button type="button" class="link-btn" data-act="more">Show more</button>` : ""}
+      ${files ? `<div class="post-files">${files}</div>` : ""}
+      ${socialHtml(p)}
+      ${canPostHuddle(PROFILE) && (isLeadPlus(PROFILE) || isAuthor || canDelete) ? `
+        <div class="post-actions">
+          ${isLeadPlus(PROFILE) ? `<button type="button" class="secondary" data-act="pin">${p.pinned ? "Unpin" : "Pin"}</button>` : ""}
+          ${isAuthor ? `<button type="button" class="secondary" data-act="edit">Edit</button>` : ""}
+          ${canDelete ? `<button type="button" class="danger" data-act="delete">Delete</button>` : ""}
+        </div>` : ""}
+    </article>`;
+}
+
+/* ---------- post actions ---------- */
+function closePickers() { document.querySelectorAll(".react-pop.show").forEach(p => p.classList.remove("show")); }
+document.addEventListener("click", (e) => { if (!e.target.closest(".react-add")) closePickers(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closePickers(); });
+
+async function onPostClick(e) {
+  const btn = e.target.closest("[data-act]");
+  if (!btn) { closePickers(); return; }
+  if (btn.dataset.act === "picker") {
+    const pop = btn.nextElementSibling, wasOpen = pop.classList.contains("show");
+    closePickers();
+    if (!wasOpen) pop.classList.add("show");
+    return;
+  }
+  closePickers();
+  const art = btn.closest(".post");
+  const id = art ? art.dataset.id : null;
+  const post = POSTS.find(p => p.id === id);
+  const act = btn.dataset.act;
+  const msg = document.getElementById("listMsg");
+
+  if (act === "more") {
+    const body = art.querySelector(".post-body");
+    const nowClamped = body.classList.toggle("clamped");
+    btn.textContent = nowClamped ? "Show more" : "Show less";
+  } else if (act === "react" && post) {
+    try {
+      const { error } = await sb.rpc("toggle_huddle_reaction", { p_post_id: id, p_emoji: btn.dataset.emoji });
+      if (error) throw error;
+      await refreshPost(id);
+    } catch (err) { showMsg(msg, err.message, "error"); }
+  } else if (act === "creact" && post) {
+    try {
+      const { error } = await sb.rpc("toggle_huddle_comment_reaction", { p_comment_id: btn.closest(".comment").dataset.cid, p_emoji: btn.dataset.emoji });
+      if (error) throw error;
+      await refreshPost(id);
+    } catch (err) { showMsg(msg, err.message, "error"); }
+  } else if (act === "comments" && post) {
+    if (OPEN_COMMENTS.has(id)) OPEN_COMMENTS.delete(id); else OPEN_COMMENTS.add(id);
+    art.querySelector(".post-social").outerHTML = socialHtml(post);
+    const ta = art.querySelector(".comment-form textarea"); if (ta) ta.focus();
+  } else if (act === "addcomment" && post) {
+    const ta = art.querySelector(".comment-form textarea");
+    const text = ta.value.trim();
+    if (!text) return;
+    btn.disabled = true;
+    try {
+      const { error } = await sb.rpc("add_huddle_comment", { p_post_id: id, p_body: text });
+      if (error) throw error;
+      await refreshPost(id);
+    } catch (err) { showMsg(msg, err.message, "error"); btn.disabled = false; }
+  } else if (act === "delcomment" && post) {
+    if (!await uiConfirm("Delete this comment?")) return;
+    try {
+      const { error } = await sb.rpc("delete_huddle_comment", { p_comment_id: btn.closest(".comment").dataset.cid });
+      if (error) throw error;
+      await refreshPost(id);
+    } catch (err) { showMsg(msg, err.message, "error"); }
+  } else if (act === "file") {
+    await openFile(btn.dataset.path);
+  } else if (act === "pin" && post) {
+    try {
+      const { error } = await sb.rpc("set_huddle_post_pinned", { p_post_id: id, p_pinned: !post.pinned });
+      if (error) throw error;
+      await load(true);
+    } catch (err) { showMsg(msg, err.message, "error"); }
+  } else if (act === "edit" && post) {
+    openEditor(post);
+  } else if (act === "delete" && post) {
+    if (!await uiConfirm(`Delete "${post.title}"? It will no longer appear on the board.`)) return;
+    try {
+      const { error } = await sb.rpc("delete_huddle_post", { p_post_id: id });
+      if (error) throw error;
+      await load(true);
+    } catch (err) { showMsg(msg, err.message, "error"); }
+  }
+}
+
+async function openFile(path) {
+  // Open the tab straight away (inside the click) so it isn't treated as
+  // a pop-up, then point it at a short-lived signed link.
+  const w = window.open("about:blank", "_blank");
+  try {
+    const { data, error } = await sb.storage.from(BUCKET).createSignedUrl(path, 300);
+    if (error) throw error;
+    if (w) w.location.href = data.signedUrl; else window.location.href = data.signedUrl;
+  } catch (err) {
+    if (w) w.close();
+    showMsg(document.getElementById("listMsg"), err.message || "Could not open that file.", "error");
+  }
+}
+
+/* ---------- editor ---------- */
+function openEditor(post) {
+  EDIT_ID = post ? post.id : null;
+  EXISTING = post ? (post.attachments || []).slice() : [];
+  REMOVE_IDS = new Set();
+  NEW_FILES = [];
+  document.getElementById("editorMsg").innerHTML = "";
+  document.getElementById("editorTitle").textContent = post ? "Edit post" : "New post";
+  document.getElementById("editorSaveBtn").textContent = post ? "Save changes" : "Post";
+  document.getElementById("pTitle").value = post ? post.title : "";
+  document.getElementById("pBody").value = post ? post.body : "";
+  const sites = post ? post.sites : (VIEW === "both" ? ["worthing", "st_richards"] : [VIEW]);
+  document.getElementById("pWorthing").checked = sites.includes("worthing");
+  document.getElementById("pStRichards").checked = sites.includes("st_richards");
+  document.getElementById("pPinned").checked = false;
+  document.getElementById("pinRow").style.display = post ? "none" : "";
+  document.getElementById("pFiles").value = "";
+  renderPicked();
+  document.getElementById("editorOverlay").style.display = "flex";
+  document.getElementById("pTitle").focus();
+}
+function closeEditor() { document.getElementById("editorOverlay").style.display = "none"; }
+
+function onFilesPicked(e) {
+  const msg = document.getElementById("editorMsg");
+  msg.innerHTML = "";
+  const problems = [];
+  for (const f of Array.from(e.target.files)) {
+    const isPdf = f.type === "application/pdf" || /\.pdf$/i.test(f.name);
+    if (!isPdf) { problems.push(`"${f.name}" is not a PDF.`); continue; }
+    if (f.size > MAX_FILE) { problems.push(`"${f.name}" is over 10 MB.`); continue; }
+    if (f.size === 0) { problems.push(`"${f.name}" is empty.`); continue; }
+    const total = EXISTING.filter(a => !REMOVE_IDS.has(a.id)).length + NEW_FILES.length;
+    if (total >= MAX_FILES) { problems.push("A post can have at most 10 attachments."); break; }
+    NEW_FILES.push(f);
+  }
+  e.target.value = "";
+  if (problems.length) showMsg(msg, problems.join(" "), "error");
+  renderPicked();
+}
+
+function renderPicked() {
+  document.getElementById("existingFiles").innerHTML = EXISTING.filter(a => !REMOVE_IDS.has(a.id)).map(a =>
+    `<div class="row"><span class="name">${escapeHtml(a.file_name)}</span><span class="small">${fmtSize(a.size_bytes)}</span>
+       <button type="button" class="secondary" data-rm-existing="${a.id}">Remove</button></div>`).join("");
+  document.getElementById("pickedFiles").innerHTML = NEW_FILES.map((f, i) =>
+    `<div class="row"><span class="name">${escapeHtml(f.name)}</span><span class="small">${fmtSize(f.size)}</span>
+       <button type="button" class="secondary" data-rm-new="${i}">Remove</button></div>`).join("");
+}
+
+async function onEditorSubmit(e) {
+  e.preventDefault();
+  const msg = document.getElementById("editorMsg");
+  const btn = document.getElementById("editorSaveBtn");
+  const sites = [];
+  if (document.getElementById("pWorthing").checked) sites.push("worthing");
+  if (document.getElementById("pStRichards").checked) sites.push("st_richards");
+  const title = document.getElementById("pTitle").value.trim();
+  if (!title) { showMsg(msg, "A title is required.", "error"); return; }
+  if (!sites.length) { showMsg(msg, "Choose Worthing, St Richard's, or both.", "error"); return; }
+
+  const label = btn.textContent;
+  btn.disabled = true;
+  const uploaded = [];
+  try {
+    // 1. Upload any new PDFs into this user's own folder.
+    for (let i = 0; i < NEW_FILES.length; i++) {
+      const f = NEW_FILES[i];
+      btn.textContent = `Uploading ${i + 1} of ${NEW_FILES.length}…`;
+      const path = `${PROFILE.id}/${crypto.randomUUID()}.pdf`;
+      const { error } = await sb.storage.from(BUCKET).upload(path, f, { contentType: "application/pdf", upsert: false });
+      if (error) throw new Error(`Could not upload "${f.name}": ${error.message}`);
+      uploaded.push({ path, name: f.name.slice(0, 200), size: f.size });
+    }
+    btn.textContent = "Saving…";
+
+    // 2. Save the post and register the uploaded files against it.
+    if (EDIT_ID) {
+      const { error } = await sb.rpc("update_huddle_post", {
+        p_post_id: EDIT_ID, p_title: title, p_body: document.getElementById("pBody").value, p_sites: sites,
+        p_add_attachments: uploaded, p_remove_attachment_ids: Array.from(REMOVE_IDS),
+      });
+      if (error) throw error;
+      // Tidy up the stored files of attachments that were removed (best effort).
+      const gone = EXISTING.filter(a => REMOVE_IDS.has(a.id)).map(a => a.storage_path);
+      if (gone.length) { try { await sb.storage.from(BUCKET).remove(gone); } catch (_) {} }
+    } else {
+      const { error } = await sb.rpc("create_huddle_post", {
+        p_title: title, p_body: document.getElementById("pBody").value, p_sites: sites,
+        p_pinned: document.getElementById("pPinned").checked, p_attachments: uploaded,
+      });
+      if (error) throw error;
+    }
+    closeEditor();
+    await load(true);
+  } catch (err) {
+    // Don't leave orphaned uploads behind if the post itself failed.
+    if (uploaded.length) { try { await sb.storage.from(BUCKET).remove(uploaded.map(u => u.path)); } catch (_) {} }
+    showMsg(msg, err.message || "Could not save the post.", "error");
+  } finally {
+    btn.disabled = false; btn.textContent = label;
+  }
+}
+
+/* ---- Add a hyperlink to highlighted text in the post editor ---- */
+(function () {
+  const ta = document.getElementById("pBody"), row = document.getElementById("linkRow"), urlIn = document.getElementById("linkUrl"), msgEl = document.getElementById("linkMsg");
+  let sel = null;
+  const say = (t) => { msgEl.textContent = t || ""; };
+  function open() {
+    say("");
+    let s = ta.selectionStart, e = ta.selectionEnd;
+    while (s < e && /\s/.test(ta.value[s]) && ta.value[s] !== "\n") s++;      // ignore spaces picked up at the ends
+    while (e > s && /[ \t]/.test(ta.value[e - 1])) e--;
+    const text = ta.value.slice(s, e);
+    if (s === e || !text.trim()) { say("Highlight the text you want to turn into a link first."); return; }
+    if (/[\n\[\]]/.test(text.replace(/\[\/?(?:b|i|u|s)\]|\[color=#[0-9a-fA-F]{6}\]|\[\/color\]/g, ""))) { say("Highlight text on a single line, without square brackets."); return; }
+    sel = { s, e, text };
+    document.getElementById("linkFor").textContent = `Link for \u201c${text.length > 40 ? text.slice(0, 40) + "\u2026" : text}\u201d:`;
+    urlIn.value = ""; row.style.display = ""; urlIn.focus();
+  }
+  function close() { row.style.display = "none"; sel = null; ta.focus(); }
+  function apply() {
+    if (!sel) return;
+    let u = urlIn.value.trim();
+    if (!u) { say("Type or paste the web address."); return; }
+    if (!/^[a-z][a-z0-9+.-]*:/i.test(u)) u = "https://" + u;
+    if (!/^https?:\/\/[^\s()<>"'\[\]]+$/i.test(u)) { say("Enter a valid web address starting with http:// or https:// (no spaces or brackets)."); return; }
+    say("");
+    const out = `[${sel.text}](${u})`;
+    ta.value = ta.value.slice(0, sel.s) + out + ta.value.slice(sel.e);
+    ta.setSelectionRange(sel.s, sel.s + out.length);
+    row.style.display = "none"; sel = null; ta.focus();
+  }
+  document.getElementById("linkBtn").addEventListener("click", open);
+  document.getElementById("linkOk").addEventListener("click", apply);
+  document.getElementById("linkCancel").addEventListener("click", () => { say(""); close(); });
+  urlIn.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); apply(); } else if (e.key === "Escape") { e.stopPropagation(); say(""); close(); } });
+  ta.addEventListener("keydown", (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); open(); } });
+})();
+
+/* ---- Bold / italic / underline / strikethrough / colour / preview ---- */
+(function () {
+  const ta = document.getElementById("pBody"), prev = document.getElementById("pPreview"), pop = document.getElementById("colorPop");
+  const COLORS = [["#e5484d", "Red"], ["#f08c00", "Orange"], ["#2e9e5b", "Green"], ["#3b82f6", "Blue"], ["#8b5cf6", "Purple"], ["#0d9488", "Teal"], ["#e0409a", "Pink"], ["#6b7280", "Grey"]];
+  pop.innerHTML = COLORS.map(([c, n]) => `<button type="button" data-c="${c}" style="background:${c}" title="${n}" aria-label="${n}"></button>`).join("") + '<button type="button" class="rt-none" data-c="">Remove colour</button>';
+  const say = (t) => { const m = document.getElementById("linkMsg"); if (m) m.textContent = t || ""; };
+  function sel() {
+    const s = ta.selectionStart, e = ta.selectionEnd;
+    if (s === e) { say("Highlight some text first."); return null; }
+    say(""); return { s, e };
+  }
+  function wrap(open, close, reColour) {
+    const r = sel(); if (!r) return;
+    let { s, e } = r; const v = ta.value;
+    const sel0 = v.slice(s, e);
+    if (reColour) {   // replace / remove an existing colour wrapper around the selection
+      const m1 = /\[color=#[0-9a-fA-F]{6}\]$/.exec(v.slice(0, s)), m2 = v.slice(e).startsWith("[/color]");
+      if (m1 && m2) { s -= m1[0].length; ta.value = v.slice(0, s) + sel0 + v.slice(e + 8); e = s + sel0.length; if (!open) { ta.setSelectionRange(s, e); ta.focus(); return; } return wrapAt(open, close, s, e); }
+      if (!open) { say("That text has no colour to remove."); return; }
+    } else if (v.slice(0, s).endsWith(open) && v.slice(e).startsWith(close)) {          // toggle off
+      ta.value = v.slice(0, s - open.length) + sel0 + v.slice(e + close.length);
+      ta.setSelectionRange(s - open.length, s - open.length + sel0.length); ta.focus(); return;
+    } else if (sel0.startsWith(open) && sel0.endsWith(close) && sel0.length >= open.length + close.length) {
+      const inner = sel0.slice(open.length, sel0.length - close.length);
+      ta.value = v.slice(0, s) + inner + v.slice(e); ta.setSelectionRange(s, s + inner.length); ta.focus(); return;
+    }
+    wrapAt(open, close, s, e);
+  }
+  function wrapAt(open, close, s, e) {
+    const v = ta.value;
+    ta.value = v.slice(0, s) + open + v.slice(s, e) + close + v.slice(e);
+    ta.setSelectionRange(s + open.length, e + open.length); ta.focus();
+  }
+  document.querySelectorAll("[data-fmt]").forEach(b => b.addEventListener("click", () => { const k = b.dataset.fmt; wrap(`[${k}]`, `[/${k}]`); }));
+  document.getElementById("colorBtn").addEventListener("click", (e) => { e.stopPropagation(); pop.style.display = pop.style.display === "none" ? "grid" : "none"; });
+  pop.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-c]"); if (!b) return; e.stopPropagation();
+    pop.style.display = "none";
+    const c = b.dataset.c;
+    wrap(c ? `[color=${c}]` : "", c ? "[/color]" : "", true);
+  });
+  document.addEventListener("click", () => { pop.style.display = "none"; });
+  ta.addEventListener("keydown", (e) => {
+    if (!(e.ctrlKey || e.metaKey)) return;
+    const k = e.key.toLowerCase();
+    if (k === "b" || k === "i" || k === "u") { e.preventDefault(); wrap(`[${k}]`, `[/${k}]`); }
+  });
+  const pb = document.getElementById("previewBtn");
+  pb.addEventListener("click", () => {
+    const on = prev.style.display === "none";
+    if (on) { prev.innerHTML = linkify(escapeHtml(ta.value)) || '<span class="small">Nothing to preview yet.</span>'; }
+    prev.style.display = on ? "" : "none"; ta.style.display = on ? "none" : "";
+    pb.textContent = on ? "Back to editing" : "Preview"; pb.setAttribute("aria-pressed", String(on));
+    document.querySelectorAll(".rt-bar [data-fmt], #colorBtn, #linkBtn").forEach(b => { b.disabled = on; });
+  });
+  // always start a fresh editor in edit mode
+  const ov = document.getElementById("editorOverlay");
+  new MutationObserver(() => { if (ov.style.display !== "none" && prev.style.display !== "none") pb.click(); }).observe(ov, { attributes: true, attributeFilter: ["style"] });
+})();
+</script>
+</body>
+</html>

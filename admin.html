@@ -1,0 +1,3055 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self' https://*.supabase.co; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none';">
+<title>Admin — Pharmacy Portal</title>
+<script>
+// Applies the last-known colour theme/mode (cached by applyTheme()/
+// applyColorMode() in shared.js) before first paint, so a user who
+// picked Dark or Inverted doesn't see a flash of the light page while
+// their profile loads. The profile itself (fetched in requireAuth())
+// remains the source of truth and corrects this on every page load.
+(function(){try{var m=localStorage.getItem('lm_color_mode'),t=localStorage.getItem('lm_theme');if(m)document.documentElement.setAttribute('data-color-mode',m);if(t)document.documentElement.setAttribute('data-theme',t);}catch(e){}})();
+</script>
+<link rel="stylesheet" href="shared.css?v=202611132100">
+<script src="vendor/supabase-js-2.45.4.min.js"></script>
+<script src="vendor/xlsx-writer.js"></script>
+<style>
+  .wrap{display:grid;grid-template-columns:230px minmax(0,1fr);gap:18px;align-items:start;max-width:1280px;}
+  .wrap>*{grid-column:2;min-width:0;}
+  .wrap>.ad-nav{grid-column:1;grid-row:1 / span 40;position:sticky;top:76px;align-self:start;display:flex;flex-direction:column;gap:2px;background:var(--navy);color:#fff;border-radius:14px;padding:12px 10px;}
+  .ad-head{margin:12px 10px 4px;font-size:11px;letter-spacing:.06em;text-transform:uppercase;opacity:.6;font-weight:700;}
+  .ad-head:first-child{margin-top:2px;}
+  .ad-nav button{width:100%;margin:0;text-align:left;background:transparent;border:0;color:#fff;padding:8px 10px;border-radius:8px;font-size:14px;cursor:pointer;}
+  .ad-nav button:hover{background:rgba(255,255,255,.12);}
+  .ad-nav button.active{background:rgba(255,255,255,.2);font-weight:800;box-shadow:inset 3px 0 0 var(--honey);}
+  @media (max-width:860px){.wrap{grid-template-columns:minmax(0,1fr);}.wrap>*{grid-column:1;}.wrap>.ad-nav{grid-row:auto;position:static;flex-direction:row;flex-wrap:wrap;}.ad-head{display:none !important;}.ad-nav button{width:auto;}}
+</style>
+</head>
+<body>
+<div class="topbar" id="topbar"></div>
+<div class="wrap">
+
+  <nav class="ad-nav" id="adNav" aria-label="Admin sections">
+    <h4 class="ad-head">People</h4>
+    <button class="active" id="tabBtn-users" onclick="showTab('users')">Users</button>
+    <button id="tabBtn-leave" onclick="showTab('leave')">Leave Records</button>
+    <h4 class="ad-head">Leave rules</h4>
+    <button id="tabBtn-holidays" onclick="showTab('holidays')">Bank Holidays</button>
+    <button id="tabBtn-restricted" onclick="showTab('restricted')">Restricted Days</button>
+    <button id="tabBtn-capacity" onclick="showTab('capacity')">Leave Capacity</button>
+    <h4 class="ad-head">On-call</h4>
+    <button id="tabBtn-oncall" onclick="showTab('oncall')">On-Call Settings</button>
+    <h4 class="ad-head">System</h4>
+    <button id="tabBtn-backup" onclick="showTab('backup')">Daily Backup</button>
+    <button id="tabBtn-appearance" onclick="showTab('appearance')" style="display:none;">Appearance</button>
+    <button id="tabBtn-privacy" onclick="showTab('privacy')" style="display:none;">Privacy Notice</button>
+    <button id="tabBtn-import" onclick="showTab('import')" style="display:none;">Import Historical Leave</button>
+    <button id="tabBtn-reset" onclick="showTab('reset')" style="display:none;">Reset Data</button>
+    <h4 class="ad-head">Developer</h4>
+    <button id="tabBtn-feedback" onclick="showTab('feedback')" style="display:none;">Outline Feedback</button>
+    <button id="tabBtn-eggs" onclick="window.location.href='easter-eggs.html'" style="display:none;">Easter Eggs</button>
+  </nav>
+
+  <!-- USERS -->
+  <div id="tab-users">
+    <div class="card">
+      <h2 style="margin-top:0;">Invite people by email</h2>
+      <p class="small">Paste one or more email addresses &mdash; one per line, or separated by commas or semicolons (names such as <em>Ish Yasin &lt;ish@example.nhs.uk&gt;</em> are fine). Each person gets a personal link where they enter their <strong>first and last name</strong> (their username and initials are created from it), choose their <strong>base site or cross-site</strong>, and <strong>set their own password</strong>. Links work once and last 7 days. You or a Developer can change someone&rsquo;s site afterwards with <em>Edit site</em> in the list below.</p>
+      <div id="inviteMsg"></div>
+      <label for="inviteEmails">Email addresses</label>
+      <textarea id="inviteEmails" rows="5" placeholder="john.doe@nhs.net&#10;jane.doe@nhs.net" autocomplete="off" spellcheck="false"></textarea>
+      <div class="small" id="inviteCount" style="margin-top:4px;"></div>
+      <label for="inviteRole">Role for everyone in this batch</label>
+      <select id="inviteRole"></select>
+      <div style="margin-top:12px;">
+        <button type="button" class="primary" id="inviteBtn" disabled>Send invitations</button>
+      </div>
+
+      <h3 style="margin:22px 0 8px;">Invitations</h3>
+      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:8px;">
+        <select id="inviteFilter" style="width:auto;">
+          <option value="open">Waiting to be accepted</option>
+          <option value="all">All invitations</option>
+        </select>
+        <button type="button" class="secondary" id="inviteResendAllBtn" style="display:none;">Resend all waiting</button>
+      </div>
+      <div id="inviteListMsg"></div>
+      <table>
+        <thead><tr><th>Email</th><th>Role</th><th>Status</th><th>Sent</th><th></th></tr></thead>
+        <tbody id="inviteRows"></tbody>
+      </table>
+      <p id="inviteEmpty" class="small" style="display:none;">No invitations to show.</p>
+    </div>
+    <div class="card">
+      <button type="button" id="createToggleBtn" onclick="toggleCreateForm()" style="display:flex;align-items:center;justify-content:space-between;width:100%;background:none;border:none;padding:0;cursor:pointer;text-align:left;">
+        <h2 style="margin:0;">+ Create new login</h2>
+        <span id="createToggleIcon" style="font-size:14px;color:#667085;">&#9660;</span>
+      </button>
+      <div id="createFormWrap" style="display:none;margin-top:12px;">
+        <p class="small" id="roleHint"></p>
+        <div id="createMsg"></div>
+        <form id="createForm">
+          <label for="newEmail">Email address</label>
+          <input type="email" id="newEmail" required autocomplete="off" placeholder="name@example.nhs.uk">
+          <label for="newFirstName">First name</label>
+          <input type="text" id="newFirstName" required autocomplete="off">
+          <label for="newLastName">Last name</label>
+          <input type="text" id="newLastName" required autocomplete="off">
+          <div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:6px;">
+            <div style="flex:1;min-width:200px;">
+              <label>Username (generated)</label>
+              <input type="text" id="newUserIdPreview" readonly tabindex="-1" style="background:var(--surface-alt);">
+            </div>
+            <div style="flex:1;min-width:120px;">
+              <label>Initials (generated)</label>
+              <input type="text" id="newInitialsPreview" readonly tabindex="-1" style="background:var(--surface-alt);">
+            </div>
+          </div>
+          <p class="small" style="margin:4px 0 0;">Generated from the first and last name — username <em>first.last</em>, initials first letter of each. If either is already taken a number is added (e.g. IY, IY1, IY2). The final values are confirmed when the login is created.</p>
+          <label>Role</label>
+          <select id="newRole"></select>
+          <label>Site</label>
+          <select id="newSite">
+            <option value="worthing">Worthing Hospital</option>
+            <option value="st_richards">St Richard's Hospital</option>
+          </select>
+          <label style="display:flex;align-items:center;gap:8px;margin-top:12px;">
+            <input type="checkbox" id="newCrossSite" style="width:auto;">
+            Cross-site (works at both Worthing and St Richard's)
+          </label>
+          <label>Temporary password (min. 12 characters)</label>
+          <div style="display:flex;gap:8px;">
+            <input type="text" id="newTempPw" required minlength="12" style="flex:1;">
+            <button type="button" class="secondary" onclick="generateTempPw()">Generate</button>
+          </div>
+          <label style="display:flex;align-items:center;gap:8px;margin-top:12px;">
+            <input type="checkbox" id="newSendInvite" checked style="width:auto;">
+            Email the login details (username, temporary password and sign-in link) to this address
+          </label>
+          <p class="small" style="margin:4px 0 0;">The email address is only used to send this message — it isn't stored. Untick to share the details yourself.</p>
+          <div style="margin-top:14px;">
+            <button type="submit" class="primary" id="createBtn">Create login</button>
+          </div>
+        </form>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Existing users</h2>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:8px;">
+        <input type="search" id="usersSearch" placeholder="Search by name, initials or User ID…" aria-label="Search users by name" style="flex:1 1 260px;min-width:200px;margin:0;">
+        <select id="usersSiteFilter" aria-label="Filter by site" style="width:auto;margin:0;">
+          <option value="">All sites</option>
+          <option value="worthing">Worthing only</option>
+          <option value="st_richards">St Richard's only</option>
+          <option value="cross">Cross site</option>
+        </select>
+        <select id="usersRoleFilter" aria-label="Filter by role" style="width:auto;margin:0;">
+          <option value="">All roles</option>
+          <option value="pharmacist">Pharmacist</option>
+          <option value="lead_pharmacist">Lead Pharmacist</option>
+          <option value="superuser">Team Leader (Clinical Team Lead)</option>
+          <option value="technician">Technician</option>
+          <option value="senior_technician">Senior Technician</option>
+          <option value="pharmacy_admin">Pharmacy Admin</option>
+        </select>
+        <button type="button" class="secondary" id="usersFilterClear" style="display:none;">Clear filters</button>
+      </div>
+      <p class="small" id="usersCount" style="margin:0 0 10px;"></p>
+      <div id="usersMsg"></div>
+      <table>
+        <thead><tr><th>Name</th><th>Initials</th><th>User ID</th><th>Email</th><th>Role</th><th>Site</th><th>Status</th><th></th></tr></thead>
+        <tbody id="usersRows"></tbody>
+      </table>
+      <p id="usersEmpty" class="small" style="display:none;">No users match that search.</p>
+    </div>
+  </div>
+
+  <!-- BANK HOLIDAYS -->
+  <div id="tab-holidays" style="display:none;">
+    <div class="card">
+      <h2>Add bank holiday / closure day</h2>
+      <div id="holMsg"></div>
+      <form id="holForm">
+        <label>Date</label>
+        <input type="date" id="holDate" required>
+        <label>Name</label>
+        <input type="text" id="holName" placeholder="e.g. Christmas Day" required>
+        <div style="margin-top:14px;">
+          <button type="submit" class="primary">Add</button>
+        </div>
+      </form>
+    </div>
+    <div class="card">
+      <h2>Upcoming bank holidays</h2>
+      <table>
+        <thead><tr><th>Date</th><th>Name</th><th></th></tr></thead>
+        <tbody id="holRows"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- RESTRICTED DAYS -->
+  <div id="tab-restricted" style="display:none;">
+    <div class="card">
+      <h2>Add restricted leave period</h2>
+      <p class="small">Marks a single day or a date range on the calendar, for one site, with a label and any colour/intensity you pick from the table below — useful for periods where leave is limited (e.g. a ward CQC visit, Christmas). Independent of bank holidays — a day can be both, either, or neither.</p>
+      <div id="restMsg"></div>
+      <form id="restForm">
+        <label>Site</label>
+        <select id="restSite">
+          <option value="worthing">Worthing Hospital</option>
+          <option value="st_richards">St Richard's Hospital</option>
+        </select>
+        <label>Start date</label>
+        <input type="date" id="restStartDate" required>
+        <label>End date</label>
+        <input type="date" id="restEndDate" required>
+        <p class="small" style="margin:2px 0 0;">If the end date is after the start date, every weekday in between is marked — weekends and existing bank holidays are skipped automatically.</p>
+        <label>Label</label>
+        <input type="text" id="restLabel" placeholder="e.g. Restricted Leave — Christmas" required>
+
+        <label>Colour</label>
+        <div id="restColorTable" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;"></div>
+
+        <label>Intensity</label>
+        <input type="range" id="restIntensity" min="0" max="100" value="18" style="width:100%;">
+
+        <div style="display:flex;align-items:center;gap:10px;margin-top:8px;">
+          <span id="restColorPreview" style="width:32px;height:32px;border-radius:6px;border:1px solid #999;flex-shrink:0;"></span>
+          <span class="small" id="restColorHex">#fdf1b8</span>
+          <button type="button" class="secondary" id="restSaveFavBtn">&#9734; Save to favourites</button>
+        </div>
+        <input type="hidden" id="restColorValue" value="#fdf1b8">
+
+        <div id="restFavWrap" style="margin-top:10px;">
+          <label style="margin-bottom:4px;">Favourites</label>
+          <div id="restFavourites" style="display:flex;gap:6px;flex-wrap:wrap;"></div>
+        </div>
+
+        <div style="margin-top:14px;">
+          <button type="submit" class="primary" id="restSubmitBtn">Add</button>
+        </div>
+      </form>
+    </div>
+    <div class="card">
+      <h2>Current restricted days</h2>
+      <table>
+        <thead><tr><th>Site</th><th>Date</th><th>Label</th><th>Colour</th><th></th></tr></thead>
+        <tbody id="restRows"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- LEAVE CAPACITY -->
+  <div id="tab-capacity" style="display:none;">
+    <div class="card">
+      <h2>Per-site capacity threshold</h2>
+      <p class="small">If this many pharmacists are off (approved or pending — annual leave, TOIL, and study leave all count) on the same day, that day automatically highlights yellow on the calendar for that site.</p>
+      <div id="capMsg"></div>
+      <div id="capThresholds"></div>
+    </div>
+    <div class="card">
+      <h2>Force a day to red</h2>
+      <p class="small">Overrides the automatic yellow calculation above for one specific site and date, showing red instead — for when a day needs flagging as critical regardless of the count.</p>
+      <div id="capOverrideMsg"></div>
+      <form id="capOverrideForm">
+        <label>Site</label>
+        <select id="capOverrideSite">
+          <option value="worthing">Worthing Hospital</option>
+          <option value="st_richards">St Richard's Hospital</option>
+        </select>
+        <label>Date</label>
+        <input type="date" id="capOverrideDate" required>
+        <div style="margin-top:14px;">
+          <button type="submit" class="primary" id="capOverrideBtn">Force red</button>
+        </div>
+      </form>
+    </div>
+    <div class="card">
+      <h2>Current overrides</h2>
+      <table>
+        <thead><tr><th>Site</th><th>Date</th><th></th></tr></thead>
+        <tbody id="capOverrideRows"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- ON-CALL SETTINGS -->
+  <div id="tab-oncall" style="display:none;">
+    <div class="card">
+      <h2>On-call pool &amp; colours</h2>
+      <p class="small">Tick which Pharmacists/Lead Pharmacists are in each site's on-call pool from the <strong>Users</strong> tab above — look for the "Edit on-call" button on their row. Only people ticked for a site can be assigned the main on-call or onsite shift there (anyone active can still be given a one-off "Volunteer cover" day, pool or not). The full rota itself lives on the <a href="oncall.html">On-Call</a> page.</p>
+    </div>
+    <div class="card">
+      <h2>Swap confirmation mode</h2>
+      <p class="small">Once both people in a swap have agreed, this controls what happens next. <strong>Automatic</strong> applies the swap immediately. <strong>Requires approval</strong> queues it for a Lead Pharmacist, Clinical Team Lead, or Developer to approve or reject on the On-Call page first. Clinical Team Lead or Developer can change this.</p>
+      <div id="oncallSettingsMsg"></div>
+      <div id="oncallSettingsRows"></div>
+    </div>
+  </div>
+
+  <!-- DAILY BACKUP -->
+  <div id="tab-backup" style="display:none;">
+    <div class="card">
+      <h2>Automatic backup</h2>
+      <div id="bkAutoMsg"></div>
+      <p style="margin:6px 0 8px;"><strong>Status:</strong> <span id="bkAutoStatus">loading…</span></p>
+      <p class="small">When automatic backup is switched <strong>off</strong>, nothing is emailed (not the daily run, and not "Send backup now"). Every Clinical Team Lead sees a warning, and a backup must be downloaded by hand using the button below.</p>
+      <div id="bkAutoDev" style="display:none;margin-top:10px;"><button type="button" class="secondary" id="bkAutoBtn">…</button></div>
+      <p class="small" id="bkAutoDevOnly" style="display:none;">Only the Developer can switch automatic backup on or off.</p>
+    </div>
+    <div class="card" id="bkDownloadCard" style="display:none;">
+      <h2>Download backup (manual)</h2>
+      <p class="small">Downloads the same workbook as the daily backup, <strong>encrypted with the backup password</strong> (ask the Developer for it). Save it somewhere secure, such as a protected Trust drive. Do not email it or keep it on a personal device. Each download is recorded in the audit log.</p>
+      <div id="bkDownloadMsg"></div>
+      <button type="button" class="primary" id="bkDownloadBtn" onclick="downloadBackupNow()">Download backup (Excel)</button>
+    </div>
+    <div class="card">
+      <h2>Daily backup email</h2>
+      <p class="small">A full Excel workbook of <strong>both the leave rota and the on-call rota</strong> — every leave request on record (one calendar-styled tab per month, plus summary tabs: All Approved, All Pending, All Rejected, TOIL, Study Leave, Annual Leave) and the on-call rota (a coloured tab per rota period and site, plus bank holidays, periods, swaps and audit) — is emailed automatically every day at the scheduled time. Set who receives it below; this takes priority over the <code>BACKUP_TO_EMAIL</code> command-line secret if that was set up separately.</p>
+      <div id="backupMsg"></div>
+      <form id="backupForm">
+        <label>Recipient email address(es)</label>
+        <input type="text" id="backupRecipients" placeholder="e.g. lead1@edandg.com, lead2@edandg.com">
+        <p class="small" style="margin:2px 0 0;">Comma-separated for more than one. Leave blank to fall back to the <code>BACKUP_TO_EMAIL</code> secret instead, if one is set.</p>
+        <div style="margin-top:14px;">
+          <button type="submit" class="primary" id="backupSaveBtn">Save</button>
+        </div>
+      </form>
+    </div>
+    <div class="card">
+      <h2>Backup password</h2>
+      <p class="small">The backup workbook is <strong>encrypted</strong>: it can only be opened in Excel with this password. <strong>If no password is set, the backup is not sent.</strong> The password can't be read back by anyone, including the Developer. If it's forgotten, set a new one. A new password applies to the <em>next</em> backup; files already sent keep the password they were sent with.</p>
+      <div id="bkpwMsg"></div>
+      <p style="margin:6px 0 12px;"><strong>Status:</strong> <span id="bkpwStatus">loading…</span></p>
+      <form id="bkpwForm" autocomplete="off" style="display:none;">
+        <label for="bkpw1">New backup password</label>
+        <input type="password" id="bkpw1" autocomplete="new-password" minlength="12" maxlength="128" placeholder="At least 12 characters">
+        <label for="bkpw2">Type it again</label>
+        <input type="password" id="bkpw2" autocomplete="new-password" minlength="12" maxlength="128">
+        <label class="small" style="display:flex;gap:6px;align-items:center;margin-top:6px;"><input type="checkbox" id="bkpwShow" style="width:auto;"> Show what I type</label>
+        <p class="small" style="margin:6px 0 0;">Share it with the people who need to open the backup by a different route from the email (in person or by phone). Keep a note of old passwords while old backups are still kept.</p>
+        <div style="margin-top:14px;"><button type="submit" class="primary" id="bkpwSaveBtn">Save password</button></div>
+      </form>
+      <p class="small" id="bkpwDevOnly" style="display:none;">Only the Developer can set or change the backup password.</p>
+    </div>
+    <div class="card">
+      <h2>Send time</h2>
+      <div id="backupScheduleMsg"></div>
+      <div id="backupScheduleNotSetUp" style="display:none;">
+        <p class="small">The automatic daily send hasn't been set up yet — this only controls <strong>when</strong> an already-scheduled send fires, it can't create the schedule itself (that needs a one-off run of <code>supabase/backup-cron-setup.sql</code> in the Supabase SQL Editor — see README §17). Once that's done, come back here to change the time any time you like, without needing the SQL Editor again.</p>
+      </div>
+      <form id="backupScheduleForm" style="display:none;">
+        <label>Send time (UTC)</label>
+        <input type="time" id="backupTimeUtc" required>
+        <p class="small" id="backupTimeLocalHint" style="margin:4px 0 0;"></p>
+        <div style="margin-top:14px;">
+          <button type="submit" class="primary" id="backupScheduleSaveBtn">Save send time</button>
+        </div>
+      </form>
+    </div>
+    <div class="card">
+      <h2>Send now</h2>
+      <p class="small">Triggers the same backup immediately, to whoever's set above — useful for testing, or if you need a copy right away rather than waiting for the scheduled run. This doesn't affect the automatic daily send in any way; both just run independently.</p>
+      <div id="backupSendMsg"></div>
+      <button type="button" class="secondary" id="backupSendBtn" onclick="sendBackupNow()">Send backup now</button>
+    </div>
+  </div>
+
+  <!-- LEAVE RECORDS -->
+  <div id="tab-leave" style="display:none;">
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+        <h2 style="margin:0;">All leave requests</h2>
+        <button class="secondary" id="exportBtn" onclick="exportLeaveExcel()">Export to Excel</button>
+      </div>
+      <p class="small">Editing, unapproving, and deleting are all recorded in the Audit Trail. A note is required to delete. Export produces one workbook with three tabs — Approved, Pending, Rejected.</p>
+      <div id="leaveMsg"></div>
+      <table>
+        <thead><tr><th>Date</th><th>Person</th><th>Type</th><th>Status</th><th>Requested</th><th></th></tr></thead>
+        <tbody id="leaveRows"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- IMPORT HISTORICAL LEAVE (Developer only) -->
+  <div id="tab-import" style="display:none;">
+    <div class="card">
+      <h2>Import historical leave</h2>
+      <p class="small">Developer only. Manually back-fills a leave record from an old spreadsheet or paper record — set who it's for, who requested it, who approved it (or the rejection reason), and the original dates. This bypasses the normal self-only/approval-flow rules that apply to everyone else, since it's recreating something that already happened rather than raising something new. The same one-request-per-day check still applies, so it won't silently create a duplicate for a date that's already on record.</p>
+      <div id="importMsg"></div>
+      <form id="importForm">
+        <label>Person (whose leave this is)</label>
+        <select id="importUser"></select>
+
+        <label>Leave date</label>
+        <input type="date" id="importDate" required>
+
+        <label>Leave type</label>
+        <select id="importType">
+          <option value="full_day">Annual Leave — Full day</option>
+          <option value="annual_part_day">Annual Leave — Part day</option>
+          <option value="toil_full_day">TOIL — Full day</option>
+          <option value="toil_part_day">TOIL — Part day</option>
+          <option value="study_leave">Study Leave</option>
+        </select>
+        <div id="importAnnualTimeWrap" style="display:none;">
+          <label>Time ranges</label>
+          <input type="text" id="importAnnualRangesText" placeholder="e.g. 08:00-10:00, 16:00-18:00">
+        </div>
+        <div id="importToilTimeWrap" style="display:none;">
+          <label>Time ranges</label>
+          <input type="text" id="importToilRangesText" placeholder="e.g. 08:00-10:00, 16:00-18:00">
+        </div>
+        <div id="importStudyKindWrap" style="display:none;">
+          <label>Study leave</label>
+          <select id="importStudyKind">
+            <option value="full_day">Full day</option>
+            <option value="part_day">Part day</option>
+          </select>
+          <div id="importStudyTimeWrap" style="display:none;">
+            <label>Time ranges</label>
+            <input type="text" id="importStudyRangesText" placeholder="e.g. 08:00-10:00">
+          </div>
+        </div>
+
+        <label>Status</label>
+        <select id="importStatus">
+          <option value="approved">Approved</option>
+          <option value="pending">Pending</option>
+          <option value="rejected">Rejected</option>
+        </select>
+        <div id="importRejectedWrap" style="display:none;">
+          <label>Rejection reason</label>
+          <input type="text" id="importRejectedReason">
+        </div>
+
+        <label>Requested by</label>
+        <select id="importRequestedBy"></select>
+        <label>Requested on (optional — defaults to now if left blank)</label>
+        <input type="datetime-local" id="importRequestedAt">
+
+        <div id="importApprovedWrap" style="display:none;">
+          <label>Approved/rejected by</label>
+          <select id="importApprovedBy"></select>
+          <label>Approved/rejected on (optional — defaults to the requested-on time if left blank)</label>
+          <input type="datetime-local" id="importApprovedAt">
+        </div>
+
+        <label>Note for the audit trail (optional)</label>
+        <input type="text" id="importNote" placeholder="e.g. Ported from 2025 leave spreadsheet">
+
+        <div style="margin-top:14px;">
+          <button type="submit" class="primary" id="importSubmitBtn">Import record</button>
+        </div>
+      </form>
+      <p class="small" style="margin-top:10px;">Times are stored as entered in your browser's local time zone — worth a quick sanity check on the calendar afterwards if precise timing matters for a TOIL record.</p>
+    </div>
+  </div>
+
+  <!-- RESET DATA (Developer only) -->
+  <div id="tab-reset" style="display:none;">
+    <div class="card">
+      <h2>Reset app data for go-live</h2>
+      <p class="small">Developer only. Permanently deletes every <strong>leave request</strong>, <strong>bank holiday</strong>, <strong>restricted day</strong>, <strong>capacity override</strong>, and <strong>Clinical Rota Completed / DSR complete</strong> flag, resets each site's leave-capacity threshold back to its default, and clears the audit log — so the app starts completely clean for real use. <strong>User accounts, roles, and site assignments are not touched</strong> — nobody needs to be recreated. This cannot be undone.</p>
+      <button class="danger" onclick="openResetDataModal()">Reset App Data</button>
+    </div>
+    <div class="card">
+      <h2>Reset the on-call rota only</h2>
+      <p class="small">Developer only. Permanently deletes every <strong>on-call shift</strong>, <strong>swap request</strong>, <strong>on-call bank holiday</strong> and <strong>rota period</strong> so the rota can be built again from scratch. <strong>Leave data, user accounts, who is in each site's on-call pool, swap-approval settings, the Huddle Board and Quick Links are not touched</strong>, and the audit trail keeps a record of the reset. This cannot be undone — the daily backup email is your safety net.</p>
+      <button class="danger" onclick="openResetOncallModal()">Reset On-Call Rota</button>
+    </div>
+    <div class="card">
+      <h2>Wipe all ED&amp;G Echo messages</h2>
+      <p class="small">Developer only. Permanently deletes <strong>every message, reaction and read receipt</strong> in ED&amp;G Echo for everyone. Chats and groups stay, only their messages go. Users cannot delete messages themselves, so this is the only way to remove them.</p>
+      <button class="danger" onclick="openWipeEchoModal()">Wipe all messages</button>
+    </div>
+  </div>
+
+
+
+
+
+
+
+
+
+
+
+  <!-- OUTLINE FEEDBACK (Developer) -->
+  <div id="tab-feedback" style="display:none;">
+    <div class="card">
+      <h2>Send a feedback form to a group</h2>
+      <p class="small">Developer only. A small card appears on each person's screen the next time they open the app. They click it, review the form on its own page and submit once, and it never appears for them again. Answers are anonymous: you see the votes, notes and comments but never who wrote them, or who has and has not answered.</p>
+      <div id="frSendMsg"></div>
+      <label for="frTitle">Title</label>
+      <input type="text" id="frTitle" maxlength="150" value="Pharmacy Portal: your feedback">
+      <label for="frIntro" style="margin-top:10px;">Message to them</label>
+      <textarea id="frIntro" rows="3" maxlength="2000" style="width:100%;font-family:inherit;">Please tell us which functions of the Pharmacy Portal are useful to you, and what we should improve or add.</textarea>
+      <h3 style="margin:14px 0 6px;">Functions to ask about</h3>
+      <div id="frItems" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:4px 14px;"></div>
+      <h3 style="margin:14px 0 6px;">Who is it for</h3>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+        <button type="button" class="secondary" id="frPickPh">All pharmacists</button>
+        <button type="button" class="secondary" id="frPickLead">Pharmacists and Lead Pharmacists</button>
+        <button type="button" class="secondary" id="frPickNone">Clear</button>
+        <span class="small" id="frPickCount" style="align-self:center;"></span>
+      </div>
+      <div id="frPeople" style="max-height:260px;overflow-y:auto;border:1px solid var(--border);border-radius:8px;padding:6px 10px;display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:2px 14px;"></div>
+      <div style="margin-top:12px;"><button type="button" class="primary" id="frSend">Send form</button></div>
+    </div>
+    <div class="card">
+      <h2>Sent forms and results</h2>
+      <div id="frListMsg"></div>
+      <div style="overflow-x:auto;"><table>
+        <thead><tr><th>Form</th><th>Sent</th><th>Answered</th><th>Status</th><th></th></tr></thead>
+        <tbody id="frRows"><tr><td colspan="5" class="small">Loading…</td></tr></tbody>
+      </table></div>
+      <div id="frResults" style="margin-top:14px;"></div>
+    </div>
+    <div class="card">
+      <h2>Outline page feedback</h2>
+      <p class="small">Developer only. Votes and comments left by the public on the Pharmacy Portal outline page. Nobody else can read them.</p>
+      <div id="fbMsgBox"></div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:8px 0 14px;">
+        <button type="button" class="secondary" id="fbRefresh">Refresh</button>
+        <button type="button" class="secondary" id="fbCsv">Download comments (CSV)</button>
+        <span class="small" id="fbTotals" style="margin-left:6px;"></span>
+      </div>
+      <h3 style="margin:10px 0 6px;">Votes by function</h3>
+      <div style="overflow-x:auto;"><table>
+        <thead><tr><th>Function</th><th style="width:44%;">Votes</th><th style="text-align:right;">Comments</th></tr></thead>
+        <tbody id="fbRows"><tr><td colspan="3" class="small">Loading…</td></tr></tbody>
+      </table></div>
+      <h3 style="margin:18px 0 6px;">Comments</h3>
+      <label for="fbFilter" class="small" style="margin:0 8px 0 0;">Topic</label>
+      <select id="fbFilter" style="max-width:320px;"><option value="">All topics</option></select>
+      <div id="fbList" style="margin-top:10px;"></div>
+      <div style="margin-top:10px;"><button type="button" class="secondary" id="fbMore" style="display:none;">Show more</button></div>
+    </div>
+  </div>
+
+  <!-- PRIVACY NOTICE (Developer) -->
+  <div id="tab-privacy" style="display:none;">
+    <div class="card">
+      <h2>Privacy notice</h2>
+      <p class="small">Developer only. Write the notice below, then <strong>Publish to all users</strong>. Every active user sees it full-screen the next time they open any page and must click <strong>I agree</strong>. New people see it the first time they sign in. Publishing again (after an edit) asks everyone to agree again. Nothing is shown to anyone until you publish.</p>
+      <div id="pnMsg"></div>
+      <p style="margin:6px 0 12px;"><strong>Published:</strong> <span id="pnStatus">loading…</span></p>
+      <label for="pnTitle">Title</label>
+      <input type="text" id="pnTitle" maxlength="150">
+      <label for="pnBody" style="margin-top:10px;">Notice text</label>
+      <textarea id="pnBody" rows="22" style="width:100%;font-family:inherit;"></textarea>
+      <p class="small" style="margin:4px 0 0;">Formatting: start a line with <code>## </code> for a heading and <code>- </code> for a bullet. A blank line starts a new paragraph. Text in [square brackets] is a placeholder: replace it before publishing.</p>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:14px;">
+        <button type="button" class="secondary" id="pnPreviewBtn">Preview</button>
+        <button type="button" class="secondary" id="pnSaveBtn">Save draft</button>
+        <label for="pnTarget" class="small" style="margin:0;">Publish to</label>
+        <select id="pnTarget"><option value="">All users</option></select>
+        <button type="button" class="primary" id="pnPublishBtn">Publish to all users</button>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Who has agreed</h2>
+      <p class="small" id="pnCounts"></p>
+      <table>
+        <thead><tr><th>Name</th><th>Initials</th><th>Notice version</th><th>Agreed</th></tr></thead>
+        <tbody id="pnPeople"><tr><td colspan="4" class="small">Nothing published yet.</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- APPEARANCE (Clinical Team Lead + Developer) -->
+  <div id="tab-appearance" style="display:none;">
+    <div class="card">
+      <h2>Apply a theme</h2>
+      <p class="small">Clinical Team Lead and Developer. Sets the colour theme shown throughout the app — including the seasonal and fun ones — for one or more accounts at once. This is the same palette as Admin → Users → Edit theme (Developer), just applied to everyone or a chosen group; it's separate from each person's own Light/Dark/Inverted display mode (their own choice, from the topbar).</p>
+      <div id="bulkThemeMsg"></div>
+      <form id="bulkThemeForm">
+        <label>Theme</label>
+        <select id="bulkThemeSelect"></select>
+        <label>Apply to</label>
+        <select id="bulkThemeTarget">
+          <option value="all">All users</option>
+          <option value="selected">Selected users only</option>
+        </select>
+        <div id="bulkThemeLockWrap" style="display:none;">
+          <label>Lock</label>
+          <select id="bulkThemeLock">
+            <option value="keep">Leave each person's lock as it is</option>
+            <option value="lock">Lock them into this theme (they can't change it)</option>
+            <option value="unlock">Unlock them (they can pick their own again)</option>
+          </select>
+        </div>
+        <div id="bulkThemeUserListWrap" style="display:none;margin-top:10px;max-height:260px;overflow-y:auto;border:1px solid var(--border);border-radius:8px;padding:10px;">
+          <div id="bulkThemeUserList"></div>
+        </div>
+        <div style="margin-top:14px;">
+          <button type="submit" class="primary" id="bulkThemeApplyBtn">Apply theme</button>
+        </div>
+      </form>
+    </div>
+
+    <div class="card" id="trustLogoCard" style="display:none;">
+      <h2>Trust logo (login page)</h2>
+      <p class="small">Developer only. Upload an <strong>SVG</strong> (up to 512&nbsp;KB) and it appears in the centre of the left side of the sign-in page. Replacing it swaps it straight away; removing it hides the space again. Browsers may keep the old one for up to a minute.</p>
+      <div id="trustLogoMsg"></div>
+      <div id="trustLogoPreviewWrap" style="margin:12px 0;padding:18px;border:1px dashed var(--border);border-radius:10px;background:var(--surface-alt);min-height:90px;display:flex;align-items:center;justify-content:center;">
+        <img id="trustLogoPreview" alt="Current Trust logo" style="max-width:320px;max-height:160px;display:none;">
+        <span id="trustLogoNone" class="small">No logo uploaded yet.</span>
+      </div>
+      <input type="file" id="trustLogoFile" accept=".svg,image/svg+xml">
+      <div style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap;">
+        <button type="button" class="primary" id="trustLogoUploadBtn" onclick="uploadTrustLogo()">Upload logo</button>
+        <button type="button" class="secondary" id="trustLogoRemoveBtn" onclick="removeTrustLogo()" style="display:none;">Remove logo</button>
+      </div>
+    </div>
+
+    <div class="card" id="themeAvailCard" style="display:none;">
+      <h2>Themes people can choose</h2>
+      <p class="small">Developer only. <strong>Ticked</strong> themes appear in everyone's own theme picker (top bar). <strong>Unticked</strong> themes are Developer-controlled: only you can assign them, from Users &rarr; Edit theme or &ldquo;Apply a theme&rdquo; above. The Default theme is always available. People keep whatever theme they already have even if you untick it later.</p>
+      <div id="themeAvailMsg"></div>
+      <div id="themeAvailList" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:4px 16px;"></div>
+      <div style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap;">
+        <button type="button" class="secondary" onclick="themeAvailAll(true)">Tick all</button>
+        <button type="button" class="secondary" onclick="themeAvailAll(false)">Untick all</button>
+        <button type="button" class="primary" id="themeAvailSaveBtn" onclick="saveThemeAvail()">Save</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Theme by month</h2>
+      <p class="small">Give a calendar month its own theme. During that month <strong>everyone</strong> sees it automatically, taking priority over their personal theme (but not over anyone you have <strong>locked</strong> into a theme); in months left on “No theme” each person's own theme applies as normal. It repeats every year — e.g. October &rarr; Halloween, December &rarr; Christmas, April &rarr; Easter. The seasonal themes include animations (Halloween: glowing carved pumpkins and ghosts; Christmas: falling snow and reindeer; Easter: bunnies and chicks), which are switched off for anyone whose device is set to reduce motion.</p>
+      <div id="monthThemeMsg"></div>
+      <div id="monthThemeRows" class="month-theme-grid"></div>
+      <p class="small" id="monthThemeNow" style="margin-top:10px;"></p>
+    </div>
+  </div>
+
+</div>
+
+<!-- Reset-app-data confirmation modal -->
+<div class="overlay" id="resetDataOverlay" style="display:none;">
+  <div class="modal">
+    <h3>Confirm: Reset App Data</h3>
+    <p class="small">This permanently deletes all leave requests, bank holidays, restricted days, capacity overrides, and month-complete flags, and clears the audit log. User accounts are kept exactly as they are. There is no way to undo this. Enter your password to confirm.</p>
+    <div id="resetDataMsg"></div>
+    <form id="resetDataForm">
+      <label>Password</label>
+      <input type="password" id="resetDataPassword" required autocomplete="current-password">
+      <div class="modal-actions">
+        <button type="button" class="secondary" onclick="closeResetDataModal()">Cancel</button>
+        <button type="submit" class="danger" id="resetDataSubmitBtn">Permanently reset app data</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Reset-on-call-rota confirmation modal -->
+<div class="overlay" id="resetOncallOverlay" style="display:none;">
+  <div class="modal">
+    <h3>Confirm: Reset On-Call Rota</h3>
+    <p class="small">This permanently deletes all on-call shifts, swap requests, on-call bank holidays and rota periods. Nothing else is touched. There is no way to undo this. Enter your password to confirm.</p>
+    <div id="resetOncallMsg"></div>
+    <form id="resetOncallForm">
+      <label>Password</label>
+      <input type="password" id="resetOncallPassword" required autocomplete="current-password">
+      <div class="modal-actions">
+        <button type="button" class="secondary" onclick="closeResetOncallModal()">Cancel</button>
+        <button type="submit" class="danger" id="resetOncallSubmitBtn">Permanently reset on-call rota</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="overlay" id="wipeEchoOverlay" style="display:none;">
+  <div class="modal">
+    <h3>Confirm: wipe all ED&amp;G Echo messages</h3>
+    <p class="small">This permanently deletes every message in every chat. There is no way to undo this. Enter your password to confirm.</p>
+    <div id="wipeEchoMsg"></div>
+    <form id="wipeEchoForm">
+      <label>Password</label>
+      <input type="password" id="wipeEchoPassword" required autocomplete="current-password">
+      <div class="modal-actions">
+        <button type="button" class="secondary" onclick="closeWipeEchoModal()">Cancel</button>
+        <button type="submit" class="danger" id="wipeEchoSubmitBtn">Permanently wipe all messages</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Edit site modal -->
+<div class="overlay" id="siteOverlay" style="display:none;">
+  <div class="modal">
+    <h3>Edit site</h3>
+    <p class="small" id="siteModalName"></p>
+    <p class="small">This only affects leave requested from now on — any leave this person already has on record keeps showing on whichever site(s) applied when it was requested.</p>
+    <div id="siteMsg"></div>
+    <form id="siteForm">
+      <label>Primary site</label>
+      <select id="siteSelect">
+        <option value="worthing">Worthing Hospital</option>
+        <option value="st_richards">St Richard's Hospital</option>
+      </select>
+      <label style="display:flex;align-items:center;gap:8px;margin-top:12px;">
+        <input type="checkbox" id="siteCrossCheck" style="width:auto;">
+        Cross-site (works at both Worthing and St Richard's)
+      </label>
+      <div class="modal-actions">
+        <button type="button" class="secondary" onclick="closeSiteModal()">Cancel</button>
+        <button type="submit" class="primary" id="siteSaveBtn">Save</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Edit role modal -->
+<div class="overlay" id="suspendOverlay" style="display:none;">
+  <div class="modal">
+    <h3 id="suspendTitle">Suspend account</h3>
+    <p class="small" id="suspendName"></p>
+    <p class="small">They are signed out and can no longer use the app. Any leave dated <strong>after</strong> their last day turns grey on the calendar. Unsuspending the account restores everything.</p>
+    <div id="suspendMsg"></div>
+    <form id="suspendForm">
+      <label for="suspendLastDay">Last working day</label>
+      <input type="date" id="suspendLastDay" required>
+      <label for="suspendTime">Leaving time on that day <span class="small">(optional)</span></label>
+      <input type="time" id="suspendTime">
+      <label for="suspendDelDate">Due for deletion on</label>
+      <input type="date" id="suspendDelDate" required>
+      <p class="small">Set automatically to 12 months after the last working day. You can choose an earlier date, never a later one.</p>
+      <label for="suspendNote">Note <span class="small">(optional)</span></label>
+      <textarea id="suspendNote" rows="3" maxlength="500" placeholder="e.g. Moving to another Trust, leaving 17:00"></textarea>
+      <div class="modal-actions">
+        <button type="button" class="secondary" onclick="closeSuspendModal()">Cancel</button>
+        <button type="submit" class="danger" id="suspendSaveBtn">Suspend account</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="overlay" id="roleOverlay" style="display:none;">
+  <div class="modal">
+    <h3>Edit role</h3>
+    <p class="small" id="roleModalName"></p>
+    <p class="small">Takes effect immediately — every permission check in the app reads their current role live, so a promotion (or demotion) applies the moment it's saved.</p>
+    <div id="roleMsg"></div>
+    <form id="roleForm">
+      <label>Role</label>
+      <select id="roleSelect"></select>
+      <div class="modal-actions">
+        <button type="button" class="secondary" onclick="closeRoleModal()">Cancel</button>
+        <button type="submit" class="primary" id="roleSaveBtn">Save</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Edit theme modal (Developer only) -->
+<div class="overlay" id="themeOverlay" style="display:none;">
+  <div class="modal">
+    <h3>Edit theme</h3>
+    <p class="small" id="themeModalName"></p>
+    <p class="small">The colour palette this account sees throughout the app. Doesn't affect anyone else's account, and is separate from their own Light/Dark/Inverted display mode (that's their own choice, from the topbar).</p>
+    <div id="themeMsg"></div>
+    <form id="themeForm">
+      <label>Theme</label>
+      <select id="themeSelect"></select>
+      <label style="display:flex;align-items:center;gap:8px;font-weight:400;margin-top:12px;">
+        <input type="checkbox" id="themeLockChk" style="width:auto;"> Lock — they can't change their own theme
+      </label>
+      <div class="modal-actions">
+        <button type="button" class="secondary" onclick="closeThemeModal()">Cancel</button>
+        <button type="submit" class="primary" id="themeSaveBtn">Save</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Edit on-call eligibility modal -->
+<div class="overlay" id="oncallOverlay" style="display:none;">
+  <div class="modal">
+    <h3>Edit on-call</h3>
+    <p class="small" id="oncallModalName"></p>
+    <p class="small">Only people ticked here can be given the main on-call or onsite shift at that site. Unticking someone doesn't remove any shifts already on the rota — clear those from the <a href="oncall.html" target="_blank">On-Call</a> page if needed.</p>
+    <div id="oncallMsg"></div>
+    <form id="oncallForm">
+      <label style="display:flex;align-items:center;gap:8px;">
+        <input type="checkbox" id="oncallWorthing" style="width:auto;">
+        Worthing Hospital on-call pool
+      </label>
+      <label style="display:flex;align-items:center;gap:8px;margin-top:8px;">
+        <input type="checkbox" id="oncallStRichards" style="width:auto;">
+        St Richard's Hospital on-call pool
+      </label>
+      <label style="margin-top:12px;">Rota colour</label>
+      <input type="color" id="oncallColor" style="width:70px;height:36px;padding:2px;cursor:pointer;">
+      <div class="modal-actions">
+        <button type="button" class="secondary" onclick="closeOncallModal()">Cancel</button>
+        <button type="submit" class="primary" id="oncallSaveBtn">Save</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script src="shared.js?v=202612021800"></script>
+<script>
+let PROFILE = null;
+let PROFILES = [];
+
+(async () => {
+  PROFILE = await requireAuth(["superuser","developer","pharmacy_admin"]);
+  if (!PROFILE) return;
+  if (isDeveloper(PROFILE)) {
+    document.getElementById("tabBtn-import").style.display = "";
+    document.getElementById("tabBtn-reset").style.display = "";
+    document.getElementById("tabBtn-feedback").style.display = "";
+    document.getElementById("tabBtn-eggs").style.display = "";
+    setupFeedbackTab();
+    document.getElementById("tabBtn-privacy").style.display = "";
+    setupPrivacyTab();
+  }
+  // Appearance (apply a theme to everyone / by month): Clinical Team Lead and Developer.
+  document.getElementById("tabBtn-appearance").style.display = "";
+  setupBulkThemeTab();
+  syncNavHeads();
+  setupRoleOptions();
+  setupInviteRoles();
+  generateTempPw();
+  await loadUsers();
+  await loadInvitations();
+  await loadHolidays();
+  renderRestColorTable();
+  updateRestColorPreview();
+  await loadFavouriteColors();
+  await loadRestricted();
+  await loadCapacity();
+  await loadCapacityOverrides();
+  await loadOncallSettings();
+  await loadBackupSettings();
+  setupBackupPassword();
+  setupBackupAuto();
+  await loadBackupSchedule();
+  await loadLeave();
+  setupImportForm();
+  if (location.hash === "#backup") showTab("backup");
+})();
+
+function syncNavHeads() {
+  document.querySelectorAll("#adNav .ad-head").forEach(h => {
+    let n = h.nextElementSibling, any = false;
+    while (n && n.tagName === "BUTTON") { if (n.style.display !== "none") any = true; n = n.nextElementSibling; }
+    h.style.display = any ? "" : "none";
+  });
+}
+function showTab(name) {
+  syncNavHeads();
+  ["users","holidays","restricted","capacity","oncall","backup","leave","import","reset","appearance","privacy","feedback"].forEach(t => {
+    document.getElementById("tab-" + t).style.display = t === name ? "" : "none";
+    document.getElementById("tabBtn-" + t).classList.toggle("active", t === name);
+  });
+  if (name === "feedback" && typeof loadFeedback === "function") loadFeedback();
+}
+
+// Mirrors the server's generation rules, using the accounts already
+// loaded, purely as a live preview — the server has the final say.
+function cleanNamePart(s) {
+  return String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+function updateIdPreview() {
+  const f = cleanNamePart(document.getElementById("newFirstName").value);
+  const l = cleanNamePart(document.getElementById("newLastName").value);
+  const uEl = document.getElementById("newUserIdPreview"), iEl = document.getElementById("newInitialsPreview");
+  if (!f || !l) { uEl.value = ""; iEl.value = ""; return; }
+  const users = new Set(PROFILES.map(p => String(p.user_id).toLowerCase()));
+  const inits = new Set(PROFILES.map(p => String(p.initials).toUpperCase()));
+  const baseU = `${f}.${l}`, baseI = (f[0] + l[0]).toUpperCase();
+  let n = 0; while (users.has(n ? baseU + n : baseU)) n++;
+  let m = 0; while (inits.has(m ? baseI + m : baseI)) m++;
+  uEl.value = n ? baseU + n : baseU;
+  iEl.value = m ? baseI + m : baseI;
+}
+["newFirstName", "newLastName"].forEach(id => document.getElementById(id).addEventListener("input", updateIdPreview));
+
+/* ---------------- bulk invitations ---------------- */
+let INVITES = [];
+const EMAIL_FIND = /[^\s@<>,;"'()]+@[^\s@<>,;"'()]+\.[^\s@<>,;"'()]+/g;
+function parseInviteEmails() {
+  const found = (document.getElementById("inviteEmails").value.match(EMAIL_FIND) || []).map(e => e.toLowerCase().replace(/[.]+$/, ""));
+  return [...new Set(found)];
+}
+function updateInviteCount() {
+  const list = parseInviteEmails();
+  const el = document.getElementById("inviteCount");
+  el.textContent = list.length
+    ? `${list.length} address${list.length === 1 ? "" : "es"} found${list.length > 100 ? " — at most 100 can be sent at once" : ""}.`
+    : "";
+  document.getElementById("inviteBtn").disabled = list.length === 0 || list.length > 100;
+}
+document.getElementById("inviteEmails").addEventListener("input", updateInviteCount);
+
+function setupInviteRoles() {
+  const options = isDeveloper(PROFILE)
+    ? ["pharmacist","lead_pharmacist","superuser","developer","technician","senior_technician","pharmacy_admin"]
+    : ["pharmacist","lead_pharmacist","superuser","technician","senior_technician","pharmacy_admin"];
+  document.getElementById("inviteRole").innerHTML = options.map(r => `<option value="${r}">${ROLE_LABEL[r]}</option>`).join("");
+}
+
+function joinPageUrl() { return new URL("join.html", window.location.href).href; }
+
+document.getElementById("inviteBtn").addEventListener("click", async () => {
+  const msg = document.getElementById("inviteMsg"), btn = document.getElementById("inviteBtn");
+  const emails = parseInviteEmails();
+  const role = document.getElementById("inviteRole").value;
+  if (!emails.length) return;
+  if (!await uiConfirm(`Send ${emails.length} invitation${emails.length === 1 ? "" : "s"} as ${ROLE_LABEL[role]}?`)) return;
+  btn.disabled = true; btn.textContent = "Sending…";
+  msg.innerHTML = "";
+  try {
+    const res = await callEdgeFunction("admin-invite-users", { emails, role, join_url: joinPageUrl() });
+    const failed = (res.results || []).filter(r => !r.ok);
+    if (!failed.length) {
+      showMsg(msg, `${res.sent} invitation${res.sent === 1 ? "" : "s"} sent.`, "ok");
+      document.getElementById("inviteEmails").value = "";
+    } else {
+      showMsg(msg, `${res.sent} sent, ${failed.length} failed: ${failed.slice(0, 5).map(f => f.email).join(", ")}${failed.length > 5 ? "…" : ""} — ${failed[0].error}. Use Resend in the list to try again.`, "error");
+      document.getElementById("inviteEmails").value = failed.map(f => f.email).join("\n");
+    }
+    updateInviteCount();
+    await loadInvitations();
+  } catch (err) {
+    showMsg(msg, err.message, "error");
+  } finally {
+    btn.textContent = "Send invitations";
+    updateInviteCount();
+  }
+});
+
+function inviteState(i) {
+  if (i.status === "accepted") return { label: "Accepted", cls: "" };
+  if (i.status === "revoked") return { label: "Revoked", cls: "" };
+  if (new Date(i.expires_at).getTime() < Date.now()) return { label: "Expired", cls: "danger-text" };
+  if (i.email_error) return { label: "Email failed", cls: "danger-text" };
+  return { label: "Waiting", cls: "" };
+}
+function fmtDay(iso) {
+  return iso ? new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "—";
+}
+
+async function loadInvitations() {
+  const { data, error } = await sb.from("invitations")
+    .select("id,email,email_masked,role,status,created_at,expires_at,last_sent_at,send_count,email_error,accepted_at,accepted_user_id")
+    .order("created_at", { ascending: false }).limit(300);
+  if (error) { showMsg(document.getElementById("inviteListMsg"), error.message, "error"); return; }
+  INVITES = data || [];
+  renderInvitations();
+}
+
+function renderInvitations() {
+  const open = document.getElementById("inviteFilter").value === "open";
+  const rows = INVITES.filter(i => !open || i.status === "pending");
+  const tbody = document.getElementById("inviteRows");
+  document.getElementById("inviteEmpty").style.display = rows.length ? "none" : "";
+  document.getElementById("inviteResendAllBtn").style.display = INVITES.some(i => i.status === "pending") ? "" : "none";
+  tbody.innerHTML = rows.map(i => {
+    const st = inviteState(i);
+    const who = i.status === "accepted" ? (PROFILES.find(p => p.id === i.accepted_user_id) || {}).full_name : null;
+    const stText = i.status === "accepted"
+      ? `Accepted ${fmtDay(i.accepted_at)}${who ? " — " + escapeHtml(who) : ""}`
+      : st.label + (i.status === "pending" && st.label === "Waiting" ? ` · expires ${fmtDay(i.expires_at)}` : "");
+    const sent = i.last_sent_at ? `${fmtDay(i.last_sent_at)}${i.send_count > 1 ? ` (×${i.send_count})` : ""}` : "—";
+    const canAct = i.status === "pending" && (i.role !== "developer" || isDeveloper(PROFILE));
+    return `<tr>
+      <td>${escapeHtml(i.email || i.email_masked)}</td>
+      <td>${escapeHtml(ROLE_LABEL[i.role] || i.role)}</td>
+      <td>${i.status === "accepted" ? stText : `<span class="${st.cls}" ${st.cls ? 'style="color:#b42318;"' : ""}>${stText}</span>${i.email_error ? `<div class="small" style="color:#b42318;">${escapeHtml(i.email_error)}</div>` : ""}`}</td>
+      <td>${sent}</td>
+      <td style="white-space:nowrap;">${canAct ? `<button type="button" class="secondary" data-inv="resend" data-id="${i.id}">Resend</button> <button type="button" class="danger" data-inv="revoke" data-id="${i.id}">Revoke</button>` : ""}</td>
+    </tr>`;
+  }).join("");
+}
+document.getElementById("inviteFilter").addEventListener("change", renderInvitations);
+
+async function resendInvitations(ids) {
+  const msg = document.getElementById("inviteListMsg");
+  msg.innerHTML = "";
+  try {
+    const res = await callEdgeFunction("admin-invite-users", { resend_ids: ids, join_url: joinPageUrl() });
+    showMsg(msg, res.failed ? `${res.sent} re-sent, ${res.failed} failed — ${(res.results.find(r => !r.ok) || {}).error}.` : `${res.sent} invitation${res.sent === 1 ? "" : "s"} re-sent with a fresh 7-day link.`, res.failed ? "error" : "ok");
+    await loadInvitations();
+  } catch (err) { showMsg(msg, err.message, "error"); }
+}
+
+document.getElementById("inviteRows").addEventListener("click", async (e) => {
+  const b = e.target.closest("button[data-inv]");
+  if (!b) return;
+  const id = b.dataset.id, inv = INVITES.find(i => i.id === id);
+  if (b.dataset.inv === "resend") return resendInvitations([id]);
+  if (!await uiConfirm(`Revoke the invitation to ${inv ? inv.email : "this address"}? Their link will stop working.`)) return;
+  const msg = document.getElementById("inviteListMsg");
+  try {
+    const { error } = await sb.rpc("revoke_invitation", { p_id: id });
+    if (error) throw error;
+    await loadInvitations();
+  } catch (err) { showMsg(msg, err.message, "error"); }
+});
+document.getElementById("inviteResendAllBtn").addEventListener("click", async () => {
+  const ids = INVITES.filter(i => i.status === "pending" && (i.role !== "developer" || isDeveloper(PROFILE))).map(i => i.id);
+  if (!ids.length) return;
+  if (!await uiConfirm(`Resend ${ids.length} waiting invitation${ids.length === 1 ? "" : "s"}? Each person gets a new link and the old one stops working.`)) return;
+  resendInvitations(ids.slice(0, 100));
+});
+
+function generateTempPw() {
+  // Unambiguous characters only (no 0/O, 1/l/I), 14 long, from the browser's CSPRNG.
+  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
+  const buf = new Uint32Array(14);
+  crypto.getRandomValues(buf);
+  document.getElementById("newTempPw").value = Array.from(buf, n => chars[n % chars.length]).join("");
+}
+
+// Absolute URL of this site's sign-in page, for the invitation email's button.
+function loginPageUrl() { return new URL("login.html", window.location.href).href; }
+
+function toggleCreateForm() {
+  const wrap = document.getElementById("createFormWrap");
+  const icon = document.getElementById("createToggleIcon");
+  const nowOpen = wrap.style.display === "none";
+  wrap.style.display = nowOpen ? "" : "none";
+  icon.innerHTML = nowOpen ? "&#9650;" : "&#9660;"; // up arrow when open, down when collapsed
+}
+
+function setupRoleOptions() {
+  const sel = document.getElementById("newRole");
+  const options = isDeveloper(PROFILE)
+    ? ["pharmacist","lead_pharmacist","superuser","developer","technician","senior_technician","pharmacy_admin"]
+    : ["pharmacist","lead_pharmacist","superuser","technician","senior_technician","pharmacy_admin"];
+  sel.innerHTML = options.map(r => `<option value="${r}">${ROLE_LABEL[r]}</option>`).join("");
+  document.getElementById("roleHint").textContent = isDeveloper(PROFILE)
+    ? "As Developer you may create any account type."
+    : "As Clinical Team Lead you may create Pharmacist, Lead Pharmacist, or another Clinical Team Lead account — never a Developer.";
+}
+
+document.getElementById("createForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const msg = document.getElementById("createMsg");
+  const btn = document.getElementById("createBtn");
+  btn.disabled = true; btn.textContent = "Creating…";
+  try {
+    const inviteEmail = document.getElementById("newEmail").value.trim();
+    const sendInvite = document.getElementById("newSendInvite").checked;
+    const res = await callEdgeFunction("admin-create-user", {
+      first_name: document.getElementById("newFirstName").value.trim(),
+      last_name: document.getElementById("newLastName").value.trim(),
+      role: document.getElementById("newRole").value,
+      primary_site: document.getElementById("newSite").value,
+      cross_site: document.getElementById("newCrossSite").checked,
+      temp_password: document.getElementById("newTempPw").value,
+      invite_email: inviteEmail,
+      send_invite: sendInvite,
+      login_url: loginPageUrl(),
+    });
+    const who = `${res.full_name} — username ${res.user_id}, initials ${res.initials}`;
+    if (!sendInvite) {
+      showMsg(msg, `Login created: ${who}. Share the temporary password with them — they'll be asked to change it on first sign-in.`, "ok");
+    } else if (res.invite_sent) {
+      showMsg(msg, `Login created: ${who}. The invitation was emailed to ${inviteEmail}; they'll be asked to change the password on first sign-in.`, "ok");
+    } else {
+      showMsg(msg, `Login created: ${who}, but the invitation email could not be sent (${res.invite_error || "unknown error"}). Share the temporary password with them yourself.`, "error");
+    }
+    document.getElementById("createForm").reset();
+    generateTempPw();
+    updateIdPreview();
+    await loadUsers();
+  } catch (err) {
+    showMsg(msg, err.message, "error");
+  } finally {
+    btn.disabled = false; btn.textContent = "Create login";
+  }
+});
+
+async function loadUsers() {
+  const { data, error } = await sb.from("profiles").select("*").order("full_name");
+  if (error) { showMsg(document.getElementById("usersMsg"), error.message, "error"); return; }
+  PROFILES = data || [];
+  updateIdPreview();
+  renderUsersTable();
+  // Keeps the Appearance tab's "Selected users" checklist in sync with
+  // every other place PROFILES gets reloaded (creating/hiding/deleting
+  // a user, etc.), not just on first page load.
+  if (document.getElementById("bulkThemeUserList")) renderBulkThemeUserList();
+}
+
+["usersSearch","usersSiteFilter","usersRoleFilter"].forEach(id => {
+  const ev = id === "usersSearch" ? "input" : "change";
+  document.getElementById(id).addEventListener(ev, () => renderUsersTable());
+});
+document.getElementById("usersFilterClear").addEventListener("click", () => {
+  document.getElementById("usersSearch").value = "";
+  document.getElementById("usersSiteFilter").value = "";
+  document.getElementById("usersRoleFilter").value = "";
+  renderUsersTable();
+});
+
+function renderUsersTable() {
+  const tbody = document.getElementById("usersRows");
+  const empty = document.getElementById("usersEmpty");
+  tbody.innerHTML = "";
+
+  // Superuser (Clinical Team Lead) never sees hidden accounts here —
+  // Developer always sees everything, hidden or not.
+  let visible = isDeveloper(PROFILE) ? PROFILES : PROFILES.filter(p => !p.hidden_by_superuser);
+
+  const q = document.getElementById("usersSearch").value.trim().toLowerCase();
+  if (q) {
+    visible = visible.filter(p =>
+      p.full_name.toLowerCase().includes(q) ||
+      p.initials.toLowerCase().includes(q) ||
+      p.user_id.toLowerCase().includes(q)
+    );
+  }
+  const siteF = document.getElementById("usersSiteFilter").value;
+  const roleF = document.getElementById("usersRoleFilter").value;
+  const total = visible.length;
+  if (siteF === "cross") visible = visible.filter(p => p.cross_site);
+  else if (siteF) visible = visible.filter(p => !p.cross_site && p.primary_site === siteF);
+  if (roleF) visible = visible.filter(p => p.role === roleF);
+  const filtered = !!(q || siteF || roleF);
+  document.getElementById("usersFilterClear").style.display = filtered ? "" : "none";
+  document.getElementById("usersCount").textContent = filtered
+    ? `Showing ${visible.length} of ${total} user${total === 1 ? "" : "s"}`
+    : `${total} user${total === 1 ? "" : "s"}`;
+  empty.textContent = "No users match those filters.";
+  empty.style.display = visible.length === 0 ? "" : "none";
+
+  visible.forEach(p => {
+    // Permission rules, matching the backend exactly:
+    //  - deactivate/reactivate (suspend): blocked for ANY developer
+    //    target (by anyone, even another developer), and blocked on
+    //    your OWN account — otherwise a Clinical Team Lead CAN suspend
+    //    another Clinical Team Lead now, same as a Developer can.
+    //  - hide: blocked for ANY developer target, and still blocked for
+    //    a Clinical Team Lead acting on another Clinical Team
+    //    Lead/Developer target — narrower than suspend, deliberately;
+    //    only suspend was extended to cover Clinical Team Lead peers.
+    //  - reset password / edit site: only blocked for a Clinical Team
+    //    Lead acting on a Clinical Team Lead/Developer target — a
+    //    Developer can still do these to another Developer account.
+    //  - permanent delete: Developer only, never on another developer.
+    //  - role change: same blocked-target rule as edit site/reset
+    //    password — a Clinical Team Lead just additionally can't set
+    //    the role TO Clinical Team Lead (only a Developer can promote
+    //    that far); enforced again server-side either way.
+    const superuserBlocked = !isDeveloper(PROFILE) && ["superuser","developer"].includes(p.role);
+    const canToggleActive = p.role !== "developer" && p.id !== PROFILE.id;
+    const canHide = p.role !== "developer" && !superuserBlocked;
+    const canResetPw = !superuserBlocked;
+    const canEditSite = !superuserBlocked;
+    const canDelete = isDeveloper(PROFILE) && p.role !== "developer" && !p.deleted_by_developer;
+    const canEditRole = !superuserBlocked && p.role !== "developer";
+    // Developer only, and no target restriction — see set_user_display_name() in schema.sql.
+    const canEditName = isDeveloper(PROFILE);
+    // Developer only, and no target restriction — see set_user_theme() in schema.sql.
+    const canEditTheme = isDeveloper(PROFILE);
+    // On-call eligibility only ever makes sense for Pharmacist/Lead
+    // Pharmacist — a Clinical Team Lead/Developer manage the rota,
+    // they aren't on it. Both Clinical Team Lead and Developer may set it.
+    const canEditOnCall = ["pharmacist","lead_pharmacist"].includes(p.role);
+    const siteText = p.cross_site
+      ? "Cross site"
+      : SITE_LABEL[p.primary_site] || p.primary_site;
+    const statusTag = (p.deleted_by_developer
+      ? ' <span class="small">(deleted)</span>'
+      : p.hidden_by_superuser ? ' <span class="small">(hidden)</span>' : "")
+      ;
+    const tr = document.createElement("tr");
+    tr.innerHTML = `
+      <td>${escapeHtml(p.full_name)}${statusTag}</td>
+      <td>${escapeHtml(p.initials)}</td>
+      <td style="white-space:nowrap;">
+        ${p.role === "developer"
+          ? `<span class="small" title="A Developer's User ID is never shown here, to anyone — including another Developer.">Hidden</span>`
+          : `<span class="user-id-blur">${escapeHtml(p.user_id)}</span>
+             <button type="button" class="eye-toggle" title="Show User ID" aria-label="Show User ID" aria-pressed="false" onclick="toggleUserIdVisibility(this)">${EYE_ICON}</button>`
+        }
+      </td>
+      <td class="small" style="white-space:nowrap;" title="Only a masked version is kept. The full address is never stored.">${p.email_hash ? escapeHtml(p.email_masked || "linked") : '<span style="opacity:.6;">none</span>'}</td>
+      <td>${ROLE_LABEL[p.role]}</td>
+      <td>${escapeHtml(siteText)}</td>
+      <td>${p.active ? '<span class="badge approved">active</span>' : '<span class="badge rejected">suspended</span>' + suspendedInfo(p)}</td>
+      <td style="white-space:nowrap;">
+        ${canToggleActive ? (p.active
+          ? `<button class="secondary" onclick="openSuspendModal('${p.id}')">Suspend</button>`
+          : `<button class="secondary" onclick="toggleActive('${p.id}', true)">Unsuspend</button>
+             <button class="secondary" onclick="openSuspendModal('${p.id}')">Edit leaving details</button>`) : ""}
+        ${canResetPw ? `<button class="secondary" onclick="resetPw('${p.id}')">Reset password</button>` : ""}
+        ${canResetPw ? `<button class="secondary" onclick="setUserEmail('${p.id}')">${p.email_hash ? "Change email" : "Set email"}</button>` : ""}
+        ${canEditSite ? `<button class="secondary" onclick="openSiteModal('${p.id}')">Edit site</button>` : ""}
+        ${canEditRole ? `<button class="secondary" onclick="openRoleModal('${p.id}')">Edit role</button>` : ""}
+        ${canEditName ? `<button class="secondary" data-editname-btn>Edit name</button>` : ""}
+        ${canEditTheme ? `<button class="secondary" onclick="openThemeModal('${p.id}')">Edit theme</button>` : ""}
+        ${canEditOnCall ? `<button class="secondary" onclick="openOncallModal('${p.id}')">Edit on-call</button>` : ""}
+        ${canHide ? `<button class="danger" onclick="toggleHidden('${p.id}', ${!p.hidden_by_superuser})">${p.hidden_by_superuser ? "Unhide account" : "Hide account"}</button>` : ""}
+        ${canDelete ? `<button class="danger" data-delete-btn>Delete account</button>` : ""}
+        ${!canToggleActive && !canHide && !canResetPw && !canEditSite && !canEditRole && !canDelete && !canEditName && !canEditTheme && !canEditOnCall ? '<span class="small">locked</span>' : ""}
+      </td>`;
+    // Only Name / Initials / User ID / Email / Role / Site / Status show in the list. The action
+    // buttons live in a second row that opens when the person is clicked.
+    const actTd = tr.lastElementChild;
+    const det = document.createElement("tr");
+    det.className = "user-actions-row";
+    det.hidden = !OPEN_USERS.has(p.id);
+    const dtd = document.createElement("td");
+    dtd.colSpan = 8;
+    dtd.innerHTML = `<div class="user-actions">${actTd.innerHTML}</div>`;
+    det.appendChild(dtd);
+    actTd.className = "user-chev";
+    actTd.innerHTML = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>`;
+    tr.className = "user-row" + (OPEN_USERS.has(p.id) ? " open" : "");
+    tr.tabIndex = 0;
+    tr.setAttribute("aria-expanded", String(OPEN_USERS.has(p.id)));
+    tr.title = "Click for options";
+    const toggleRow = () => {
+      const open = det.hidden;
+      det.hidden = !open;
+      if (open) OPEN_USERS.add(p.id); else OPEN_USERS.delete(p.id);
+      tr.classList.toggle("open", open);
+      tr.setAttribute("aria-expanded", String(open));
+    };
+    tr.addEventListener("click", (e) => { if (e.target.closest("button,a,input,select")) return; toggleRow(); });
+    tr.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && e.target === tr) { e.preventDefault(); toggleRow(); } });
+    if (canEditName) {
+      // p.full_name never touches an HTML/JS string here — same
+      // reasoning as the Delete button below: passed as a real JS
+      // closure value, not interpolated into markup, so a name
+      // containing a quote can't break out of an inline onclick.
+      det.querySelector("[data-editname-btn]").addEventListener("click", () => editDisplayName(p.id, p.full_name));
+    }
+    if (canDelete) {
+      // p.full_name never touches an HTML/JS string here — passed as a
+      // real JS value via closure, not interpolated into markup, so a
+      // maliciously-crafted name (e.g. containing a quote that would
+      // break out of an inline onclick="...") can't execute anything.
+      det.querySelector("[data-delete-btn]").addEventListener("click", () => deleteUser(p.id, p.full_name));
+    }
+    tbody.append(tr, det);
+  });
+}
+const OPEN_USERS = new Set();
+
+// Plain outline-style icons (no emoji) for the show/hide User ID toggle.
+const EYE_ICON = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle;"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>`;
+const EYE_OFF_ICON = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle;"><path d="M17.94 17.94A10.94 10.94 0 0 1 12 20c-7 0-11-8-11-8a21.8 21.8 0 0 1 5.06-6.94M9.9 4.24A10.94 10.94 0 0 1 12 4c7 0 11 8 11 8a21.77 21.77 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>`;
+
+// Purely a visual privacy screen (e.g. against someone glancing at a
+// shared screen or a video call) — the User ID text is still present
+// in the page either way, this just blurs how it LOOKS until clicked.
+function toggleUserIdVisibility(btn) {
+  const span = btn.previousElementSibling;
+  const nowRevealed = span.classList.toggle("revealed");
+  btn.innerHTML = nowRevealed ? EYE_OFF_ICON : EYE_ICON;
+  btn.title = nowRevealed ? "Hide User ID" : "Show User ID";
+  btn.setAttribute("aria-label", btn.title);
+  btn.setAttribute("aria-pressed", String(nowRevealed));
+}
+
+// Generates a password nobody knows or writes down — the point isn't
+// to hand it to anyone, it's purely to invalidate whatever password
+// the account previously had, on top of active=false, as genuine
+// defense in depth rather than just relying on the app-level lockout.
+function randomLockoutPassword() {
+  return crypto.randomUUID() + crypto.randomUUID();
+}
+
+async function toggleHidden(id, makeHidden) {
+  const msg = document.getElementById("usersMsg");
+  if (makeHidden && !await uiConfirm("Hide this account? This also revokes their access immediately (their password is invalidated) — the record itself is not deleted, and a Developer can still see and unhide it.")) return;
+  try {
+    const { error } = await sb.rpc("set_user_hidden", { p_user_id: id, p_hidden: makeHidden });
+    if (error) throw error;
+    if (makeHidden) {
+      await callEdgeFunction("admin-reset-password", { target_user_id: id, temp_password: randomLockoutPassword() });
+    }
+    await loadUsers();
+  } catch (err) { showMsg(msg, err.message, "error"); }
+}
+
+async function deleteUser(id, fullName) {
+  const msg = document.getElementById("usersMsg");
+  if (!await uiConfirm(`Permanently delete ${fullName}'s account? They will never be able to log in again. Their name, initials and other personal details are removed and their leave will show only as N/A (visible to admins only). This is not reversible.`)) return;
+  try {
+    const { error } = await sb.rpc("delete_user_account", { p_user_id: id });
+    if (error) throw error;
+    await callEdgeFunction("admin-reset-password", { target_user_id: id, temp_password: randomLockoutPassword() });
+    await loadUsers();
+  } catch (err) { showMsg(msg, err.message, "error"); }
+}
+
+/* ---------------- import historical leave (Developer only) ---------------- */
+function setupImportForm() {
+  const form = document.getElementById("importForm");
+  if (!form) return;
+
+  // Includes inactive accounts too — backfilling leave for someone
+  // who's since left (and been deactivated) is a real scenario here.
+  const userOptions = () => PROFILES.map(p =>
+    `<option value="${p.id}">${escapeHtml(p.full_name)} (${escapeHtml(p.initials)})${p.active ? "" : " — inactive"}</option>`).join("");
+  document.getElementById("importUser").innerHTML = userOptions();
+  document.getElementById("importRequestedBy").innerHTML = userOptions();
+  document.getElementById("importApprovedBy").innerHTML = userOptions();
+
+  document.getElementById("importType").addEventListener("change", (e) => {
+    document.getElementById("importAnnualTimeWrap").style.display = e.target.value === "annual_part_day" ? "" : "none";
+    document.getElementById("importToilTimeWrap").style.display = e.target.value === "toil_part_day" ? "" : "none";
+    document.getElementById("importStudyKindWrap").style.display = e.target.value === "study_leave" ? "" : "none";
+  });
+  document.getElementById("importStudyKind").addEventListener("change", (e) => {
+    document.getElementById("importStudyTimeWrap").style.display = e.target.value === "part_day" ? "" : "none";
+  });
+  document.getElementById("importStatus").addEventListener("change", (e) => {
+    document.getElementById("importRejectedWrap").style.display = e.target.value === "rejected" ? "" : "none";
+    document.getElementById("importApprovedWrap").style.display = e.target.value === "pending" ? "none" : "";
+  });
+  // Trigger once to match the defaults already selected.
+  document.getElementById("importStatus").dispatchEvent(new Event("change"));
+
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const msg = document.getElementById("importMsg");
+    const btn = document.getElementById("importSubmitBtn");
+
+    const status = document.getElementById("importStatus").value;
+    const leaveType = document.getElementById("importType").value;
+    const importDate = document.getElementById("importDate").value;
+    if (isWeekendDate(importDate)) {
+      showMsg(msg, "Leave can't be recorded for a weekend.", "error");
+      return;
+    }
+    let annualRanges = null;
+    if (leaveType === "annual_part_day") {
+      annualRanges = parseToilRangesText(document.getElementById("importAnnualRangesText").value);
+      if (!annualRanges) {
+        showMsg(msg, "Please enter valid time ranges, e.g. 08:00-10:00, 16:00-18:00.", "error");
+        return;
+      }
+    }
+    let toilRanges = null;
+    if (leaveType === "toil_part_day") {
+      toilRanges = parseToilRangesText(document.getElementById("importToilRangesText").value);
+      if (!toilRanges) {
+        showMsg(msg, "Please enter valid time ranges, e.g. 08:00-10:00, 16:00-18:00.", "error");
+        return;
+      }
+    }
+    let studyRanges = null;
+    if (leaveType === "study_leave" && document.getElementById("importStudyKind").value === "part_day") {
+      studyRanges = parseToilRangesText(document.getElementById("importStudyRangesText").value);
+      if (!studyRanges) {
+        showMsg(msg, "Please enter valid time ranges, e.g. 08:00-10:00, 16:00-18:00.", "error");
+        return;
+      }
+    }
+    const rejectedReason = status === "rejected" ? document.getElementById("importRejectedReason").value.trim() : null;
+    if (status === "rejected" && !rejectedReason) {
+      showMsg(msg, "A rejection reason is required for a rejected record.", "error");
+      return;
+    }
+    const approvedBy = status === "pending" ? null : document.getElementById("importApprovedBy").value;
+    const requestedAtRaw = document.getElementById("importRequestedAt").value;
+    const approvedAtRaw = document.getElementById("importApprovedAt").value;
+
+    if (!await uiConfirm("Import this leave record exactly as entered? This bypasses the normal request/approval flow, since it's recreating something that already happened.")) {
+      return;
+    }
+
+    btn.disabled = true; btn.textContent = "Importing…";
+    try {
+      const { error } = await sb.rpc("import_historical_leave", {
+        p_user_id: document.getElementById("importUser").value,
+        p_leave_date: importDate,
+        p_leave_type: leaveType,
+        p_toil_ranges: toilRanges,
+        p_study_ranges: studyRanges,
+        p_annual_ranges: annualRanges,
+        p_status: status,
+        p_requested_by: document.getElementById("importRequestedBy").value,
+        p_requested_at: requestedAtRaw ? new Date(requestedAtRaw).toISOString() : null,
+        p_approved_by: approvedBy,
+        p_approved_at: approvedAtRaw ? new Date(approvedAtRaw).toISOString() : null,
+        p_rejected_reason: rejectedReason,
+        p_note: document.getElementById("importNote").value.trim() || null,
+      });
+      if (error) throw error;
+      showMsg(msg, "Record imported. It now appears on the calendar and in Leave Records.", "ok");
+      form.reset();
+      document.getElementById("importStatus").dispatchEvent(new Event("change"));
+      document.getElementById("importType").dispatchEvent(new Event("change"));
+      await loadLeave();
+    } catch (err) {
+      showMsg(msg, err.message, "error");
+    } finally {
+      btn.disabled = false; btn.textContent = "Import record";
+    }
+  });
+}
+
+/* ---------------- reset app data (Developer only) ---------------- */
+function openResetDataModal() {
+  document.getElementById("resetDataMsg").innerHTML = "";
+  document.getElementById("resetDataPassword").value = "";
+  document.getElementById("resetDataOverlay").style.display = "flex";
+}
+function closeResetDataModal() { document.getElementById("resetDataOverlay").style.display = "none"; }
+
+document.getElementById("resetDataForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const msg = document.getElementById("resetDataMsg");
+  const btn = document.getElementById("resetDataSubmitBtn");
+  const password = document.getElementById("resetDataPassword").value;
+
+  btn.disabled = true; btn.textContent = "Verifying password…";
+  try {
+    // Re-authenticate against the CURRENT account's own email as a
+    // second factor beyond just already being signed in, before this
+    // irreversible action is allowed to proceed — same pattern as
+    // Clear All Logs on the Audit Trail page.
+    const session = await getSession();
+    const { error: authErr } = await sb.auth.signInWithPassword({
+      email: session.user.email, password,
+    });
+    if (authErr) {
+      showMsg(msg, "Incorrect password.", "error");
+      return;
+    }
+
+    btn.textContent = "Resetting…";
+    const { error } = await sb.rpc("reset_app_data");
+    if (error) throw error;
+
+    closeResetDataModal();
+    await uiAlert("App data has been reset. User accounts were not affected.", "Reset complete");
+    await loadHolidays();
+    await loadRestricted();
+    await loadCapacity();
+    await loadCapacityOverrides();
+    await loadLeave();
+  } catch (err) {
+    showMsg(msg, err.message || "Could not reset app data.", "error");
+  } finally {
+    btn.disabled = false; btn.textContent = "Permanently reset app data";
+  }
+});
+
+/* ---------------- reset on-call rota only (Developer only) ---------------- */
+function openResetOncallModal() {
+  document.getElementById("resetOncallMsg").innerHTML = "";
+  document.getElementById("resetOncallPassword").value = "";
+  document.getElementById("resetOncallOverlay").style.display = "flex";
+}
+function closeResetOncallModal() { document.getElementById("resetOncallOverlay").style.display = "none"; }
+
+document.getElementById("resetOncallForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const msg = document.getElementById("resetOncallMsg");
+  const btn = document.getElementById("resetOncallSubmitBtn");
+  btn.disabled = true; btn.textContent = "Verifying password…";
+  try {
+    const session = await getSession();
+    const { error: authErr } = await sb.auth.signInWithPassword({
+      email: session.user.email, password: document.getElementById("resetOncallPassword").value,
+    });
+    if (authErr) { showMsg(msg, "Incorrect password.", "error"); return; }
+    btn.textContent = "Resetting…";
+    const { error } = await sb.rpc("reset_oncall_rota");
+    if (error) throw error;
+    closeResetOncallModal();
+    await uiAlert("The on-call rota has been reset. Leave data and user accounts were not affected.", "Reset complete");
+  } catch (err) {
+    showMsg(msg, err.message || "Could not reset the on-call rota.", "error");
+  } finally {
+    btn.disabled = false; btn.textContent = "Permanently reset on-call rota";
+  }
+});
+
+/* ---------------- wipe all ED&G Echo messages (developer) ---------------- */
+function openWipeEchoModal() {
+  document.getElementById("wipeEchoMsg").innerHTML = "";
+  document.getElementById("wipeEchoPassword").value = "";
+  document.getElementById("wipeEchoOverlay").style.display = "flex";
+}
+function closeWipeEchoModal() { document.getElementById("wipeEchoOverlay").style.display = "none"; }
+document.getElementById("wipeEchoForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const msg = document.getElementById("wipeEchoMsg");
+  const btn = document.getElementById("wipeEchoSubmitBtn");
+  btn.disabled = true; btn.textContent = "Verifying password…";
+  try {
+    const session = await getSession();
+    const { error: authErr } = await sb.auth.signInWithPassword({
+      email: session.user.email, password: document.getElementById("wipeEchoPassword").value,
+    });
+    if (authErr) { showMsg(msg, "Incorrect password.", "error"); return; }
+    btn.textContent = "Wiping…";
+    const { error } = await sb.rpc("chat_dev_wipe");
+    if (error) throw error;
+    closeWipeEchoModal();
+    await uiAlert("All ED&G Echo messages have been wiped. Chats and groups were not affected.", "Wipe complete");
+  } catch (err) {
+    showMsg(msg, err.message || "Could not wipe the messages.", "error");
+  } finally {
+    btn.disabled = false; btn.textContent = "Permanently wipe all messages";
+  }
+});
+
+/* ---------------- suspend with last day ---------------- */
+function fmtLastDay(iso) {
+  const [y, m, d] = iso.split("-").map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+}
+function suspendedInfo(p) {
+  if (!p.suspended_last_day) return "";
+  const t = p.suspended_leave_time ? ` at ${p.suspended_leave_time.slice(0, 5)}` : "";
+  const note = p.suspended_note ? ` title="${escapeHtml(p.suspended_note)}"` : "";
+  const del = p.deletion_due_date
+    ? `<div class="small"${p.deletion_due_date < new Date().toISOString().slice(0, 10) ? ' style="color:var(--danger,#b00020);font-weight:600"' : ""}>Due for deletion on ${escapeHtml(fmtLastDay(p.deletion_due_date))}${p.deletion_due_date < new Date().toISOString().slice(0, 10) ? " (overdue)" : ""}</div>` : "";
+  return `<div class="small"${note}>Last day ${escapeHtml(fmtLastDay(p.suspended_last_day))}${t}${p.suspended_note ? " \u00b7 note" : ""}</div>${del}`;
+}
+function addMonthsIso(iso, n) {
+  const [y, m, d] = iso.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1 + n, d));
+  if (dt.getUTCDate() !== d) dt.setUTCDate(0); // 29 Feb etc: use month end
+  return dt.toISOString().slice(0, 10);
+}
+let SUSPEND_USER_ID = null;
+function openSuspendModal(id) {
+  const p = PROFILES.find(x => x.id === id);
+  if (!p) return;
+  SUSPEND_USER_ID = id;
+  const editing = !p.active;
+  document.getElementById("suspendMsg").innerHTML = "";
+  document.getElementById("suspendTitle").textContent = editing ? "Edit leaving details" : "Suspend account";
+  document.getElementById("suspendSaveBtn").textContent = editing ? "Save" : "Suspend account";
+  document.getElementById("suspendName").textContent = `${p.full_name} (${p.initials})`;
+  document.getElementById("suspendLastDay").value = p.suspended_last_day || "";
+  document.getElementById("suspendTime").value = p.suspended_leave_time ? p.suspended_leave_time.slice(0, 5) : "";
+  document.getElementById("suspendNote").value = p.suspended_note || "";
+  document.getElementById("suspendDelDate").value = p.deletion_due_date || (p.suspended_last_day ? addMonthsIso(p.suspended_last_day, 12) : "");
+  document.getElementById("suspendOverlay").style.display = "flex";
+}
+document.getElementById("suspendLastDay").addEventListener("change", (e) => {
+  if (e.target.value) document.getElementById("suspendDelDate").value = addMonthsIso(e.target.value, 12);
+});
+function closeSuspendModal() { document.getElementById("suspendOverlay").style.display = "none"; }
+document.getElementById("suspendForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const msg = document.getElementById("suspendMsg");
+  const btn = document.getElementById("suspendSaveBtn");
+  const p = PROFILES.find(x => x.id === SUSPEND_USER_ID);
+  const lastDay = document.getElementById("suspendLastDay").value;
+  if (!lastDay) { showMsg(msg, "Pick their last working day.", "error"); return; }
+  const delDate = document.getElementById("suspendDelDate").value;
+  if (!delDate) { showMsg(msg, "Choose the due-for-deletion date.", "error"); return; }
+  if (delDate > addMonthsIso(lastDay, 12)) { showMsg(msg, "The deletion date cannot be more than 12 months after the last working day.", "error"); return; }
+  if (p && p.active && !await uiConfirm(`Suspend ${p.full_name}? They will be signed out straight away. Leave after ${fmtLastDay(lastDay)} will turn grey on the calendar.`)) return;
+  const label = btn.textContent;
+  btn.disabled = true; btn.textContent = "Saving…";
+  try {
+    const { error } = await sb.rpc("suspend_user", {
+      p_user_id: SUSPEND_USER_ID,
+      p_last_day: lastDay,
+      p_leave_time: document.getElementById("suspendTime").value || null,
+      p_note: document.getElementById("suspendNote").value.trim() || null,
+      p_deletion_date: delDate,
+    });
+    if (error) throw error;
+    closeSuspendModal();
+    await loadUsers();
+  } catch (err) {
+    showMsg(msg, err.message, "error");
+  } finally {
+    btn.disabled = false; btn.textContent = label;
+  }
+});
+
+async function toggleActive(id, makeActive) {
+  const msg = document.getElementById("usersMsg");
+  const who = PROFILES.find(x => x.id === id);
+  if (makeActive && !await uiConfirm(`Unsuspend ${who ? who.full_name : "this account"}? Their access is restored and any leave that was greyed out returns to normal.`)) return;
+  try {
+    const { error } = await sb.rpc("set_user_active", { p_user_id: id, p_active: makeActive });
+    if (error) throw error;
+    await loadUsers();
+  } catch (err) { showMsg(msg, err.message, "error"); }
+}
+
+async function resetPw(id) {
+  const pw = await uiPrompt("Enter a new temporary password (min. 12 characters):", "", { required: true, title: "Reset password" });
+  if (!pw) return;
+  const email = await uiPrompt("Email these login details to the user? Enter their email address, or leave blank to skip:", "", { title: "Send by email (optional)" });
+  const msg = document.getElementById("usersMsg");
+  try {
+    const res = await callEdgeFunction("admin-reset-password", {
+      target_user_id: id, temp_password: pw,
+      invite_email: (email || "").trim() || undefined, login_url: loginPageUrl(),
+    });
+    if (!(email || "").trim()) showMsg(msg, "Password reset. The user will be asked to set their own on next sign-in.", "ok");
+    else if (res.invite_sent) showMsg(msg, `Password reset and the login details were emailed to ${email.trim()}.`, "ok");
+    else showMsg(msg, `Password reset, but the email could not be sent (${res.invite_error || "unknown error"}). Share the temporary password yourself.`, "error");
+  } catch (err) { showMsg(msg, err.message, "error"); }
+}
+
+async function setUserEmail(id) {
+  const who = PROFILES.find(x => x.id === id);
+  const msg = document.getElementById("usersMsg");
+  const val = await uiPrompt(`Email address for ${who ? who.full_name : "this user"} (used only for "Forgotten your password?"). The address is not stored, only a one-way fingerprint of it, so it can be replaced but not shown again. Leave blank to remove it:`, "", { title: who && who.email_hash ? "Change email" : "Set email" });
+  if (val === null || val === undefined) return;
+  const email = val.trim();
+  if (!email && !(who && who.email_hash)) return;
+  if (!email && !await uiConfirm("Remove this user's email? They will no longer be able to use Forgotten password.")) return;
+  try {
+    await callEdgeFunction("admin-set-user-email", { target_user_id: id, email });
+    showMsg(msg, email ? "Email address linked. They can now use Forgotten password." : "Email address removed.", "ok");
+    await loadUsers();
+  } catch (err) { showMsg(msg, err.message, "error"); }
+}
+
+async function editDisplayName(id, currentName) {
+  const newName = await uiPrompt("Display name:", currentName, { required: true, title: "Edit name" });
+  if (!newName || newName.trim() === currentName) return;
+  const msg = document.getElementById("usersMsg");
+  try {
+    const { error } = await sb.rpc("set_user_display_name", { p_user_id: id, p_full_name: newName.trim() });
+    if (error) throw error;
+    await loadUsers();
+  } catch (err) { showMsg(msg, err.message, "error"); }
+}
+
+/* ---------------- edit site ---------------- */
+let SITE_MODAL_USER_ID = null;
+function openSiteModal(id) {
+  const p = PROFILES.find(x => x.id === id);
+  if (!p) return;
+  SITE_MODAL_USER_ID = id;
+  document.getElementById("siteMsg").innerHTML = "";
+  document.getElementById("siteModalName").textContent = `${p.full_name} (${p.initials})`;
+  document.getElementById("siteSelect").value = p.primary_site;
+  document.getElementById("siteCrossCheck").checked = !!p.cross_site;
+  document.getElementById("siteOverlay").style.display = "flex";
+}
+function closeSiteModal() { document.getElementById("siteOverlay").style.display = "none"; }
+
+document.getElementById("siteForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const msg = document.getElementById("siteMsg");
+  const btn = document.getElementById("siteSaveBtn");
+  btn.disabled = true; btn.textContent = "Saving…";
+  try {
+    const { error } = await sb.rpc("set_user_site", {
+      p_user_id: SITE_MODAL_USER_ID,
+      p_primary_site: document.getElementById("siteSelect").value,
+      p_cross_site: document.getElementById("siteCrossCheck").checked,
+    });
+    if (error) throw error;
+    closeSiteModal();
+    await loadUsers();
+  } catch (err) {
+    showMsg(msg, err.message, "error");
+  } finally {
+    btn.disabled = false; btn.textContent = "Save";
+  }
+});
+
+/* ---------------- edit role ---------------- */
+let ROLE_MODAL_USER_ID = null;
+function openRoleModal(id) {
+  const p = PROFILES.find(x => x.id === id);
+  if (!p) return;
+  ROLE_MODAL_USER_ID = id;
+  document.getElementById("roleMsg").innerHTML = "";
+  document.getElementById("roleModalName").textContent = `${p.full_name} (${p.initials}) — currently ${ROLE_LABEL[p.role]}`;
+  // A Clinical Team Lead can promote/demote between Pharmacist and Lead
+  // Pharmacist only; a Developer can additionally promote up to
+  // Clinical Team Lead. 'developer' is never offered — that stays the
+  // dashboard-only bootstrap path.
+  const options = isDeveloper(PROFILE)
+    ? ["pharmacist", "lead_pharmacist", "superuser", "technician", "senior_technician", "pharmacy_admin"]
+    : ["pharmacist", "lead_pharmacist", "technician", "senior_technician", "pharmacy_admin"];
+  const sel = document.getElementById("roleSelect");
+  sel.innerHTML = options.map(r => `<option value="${r}">${ROLE_LABEL[r]}</option>`).join("");
+  sel.value = options.includes(p.role) ? p.role : options[0];
+  document.getElementById("roleOverlay").style.display = "flex";
+}
+function closeRoleModal() { document.getElementById("roleOverlay").style.display = "none"; }
+
+document.getElementById("roleForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const msg = document.getElementById("roleMsg");
+  const btn = document.getElementById("roleSaveBtn");
+  const newRole = document.getElementById("roleSelect").value;
+  const p = PROFILES.find(x => x.id === ROLE_MODAL_USER_ID);
+  if (p && p.role === newRole) { showMsg(msg, "That is already their role.", "error"); return; }
+  if (!await uiConfirm(`Change ${p ? p.full_name : "this user"}'s role to ${ROLE_LABEL[newRole]}? This takes effect immediately.`)) return;
+  btn.disabled = true; btn.textContent = "Saving…";
+  try {
+    const { error } = await sb.rpc("set_user_role", {
+      p_user_id: ROLE_MODAL_USER_ID, p_new_role: newRole,
+    });
+    if (error) throw error;
+    closeRoleModal();
+    await loadUsers();
+  } catch (err) {
+    showMsg(msg, err.message, "error");
+  } finally {
+    btn.disabled = false; btn.textContent = "Save";
+  }
+});
+
+/* ---------------- edit theme (Developer only) ---------------- */
+let THEME_MODAL_USER_ID = null;
+function openThemeModal(id) {
+  const p = PROFILES.find(x => x.id === id);
+  if (!p) return;
+  THEME_MODAL_USER_ID = id;
+  document.getElementById("themeMsg").innerHTML = "";
+  document.getElementById("themeModalName").textContent = `${p.full_name} (${p.initials})`;
+  const sel = document.getElementById("themeSelect");
+  sel.innerHTML = Object.entries(THEMES).map(([val, label]) => `<option value="${val}">${label}</option>`).join("");
+  sel.value = THEMES[p.theme] ? p.theme : "default";
+  document.getElementById("themeLockChk").checked = !!p.theme_locked;
+  document.getElementById("themeOverlay").style.display = "flex";
+}
+function closeThemeModal() { document.getElementById("themeOverlay").style.display = "none"; }
+
+document.getElementById("themeForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const msg = document.getElementById("themeMsg");
+  const btn = document.getElementById("themeSaveBtn");
+  const newTheme = document.getElementById("themeSelect").value;
+  btn.disabled = true; btn.textContent = "Saving…";
+  try {
+    const { error } = await sb.rpc("set_user_theme", {
+      p_user_id: THEME_MODAL_USER_ID, p_theme: newTheme,
+      p_lock: document.getElementById("themeLockChk").checked,
+    });
+    if (error) throw error;
+    closeThemeModal();
+    // If a Developer just re-themes their OWN account, reflect it
+    // immediately rather than waiting for the next page load.
+    if (THEME_MODAL_USER_ID === PROFILE.id) applyTheme(scheduledTheme() || newTheme);   // a Developer is never locked out of their own picker
+    await loadUsers();
+  } catch (err) {
+    showMsg(msg, err.message, "error");
+  } finally {
+    btn.disabled = false; btn.textContent = "Save";
+  }
+});
+
+/* ---------------- Appearance: bulk theme apply (Clinical Team Lead / Developer) ---------------- */
+/* ---------------- Appearance: theme by month (Clinical Team Lead / Developer) ---------------- */
+function renderMonthThemes() {
+  const wrap = document.getElementById("monthThemeRows");
+  const opts = `<option value="none">No theme (use each person's own)</option>` +
+    Object.entries(THEMES).map(([val, label]) => `<option value="${val}">${label}</option>`).join("");
+  wrap.innerHTML = MONTH_NAMES.map((m, i) => `
+    <label class="month-theme-row"><span>${m}</span>
+      <select data-month="${i + 1}">${opts}</select></label>`).join("");
+  wrap.querySelectorAll("select").forEach(sel => {
+    sel.value = THEME_SCHEDULE[+sel.dataset.month] || "none";
+    sel.addEventListener("change", onMonthThemeChange);
+  });
+  const cur = scheduledTheme();
+  document.getElementById("monthThemeNow").textContent = cur
+    ? `This month (${MONTH_NAMES[new Date().getMonth()]}) is showing the “${THEMES[cur]}” theme for everyone.`
+    : `This month (${MONTH_NAMES[new Date().getMonth()]}) has no monthly theme, so everyone sees their own.`;
+}
+async function onMonthThemeChange(e) {
+  const month = +e.target.dataset.month, theme = e.target.value;
+  const msg = document.getElementById("monthThemeMsg");
+  e.target.disabled = true;
+  try {
+    const { error } = await sb.rpc("set_theme_for_month", { p_month: month, p_theme: theme });
+    if (error) throw error;
+    if (theme === "none") delete THEME_SCHEDULE[month]; else THEME_SCHEDULE[month] = theme;
+    showMsg(msg, `${MONTH_NAMES[month - 1]}: ${theme === "none" ? "monthly theme removed" : THEMES[theme] + " theme set"}.`, "ok");
+    applyTheme(scheduledTheme() || PROFILE.theme);
+    renderMonthThemes();
+  } catch (err) {
+    showMsg(msg, err.message, "error");
+    e.target.value = THEME_SCHEDULE[month] || "none";
+  } finally { e.target.disabled = false; }
+}
+
+function renderThemeAvail() {
+  const wrap = document.getElementById("themeAvailList");
+  wrap.innerHTML = Object.entries(THEMES).filter(([k]) => k !== "default").map(([k, label]) => `
+    <label style="display:flex;align-items:center;gap:8px;font-weight:400;margin:2px 0;">
+      <input type="checkbox" class="theme-avail" value="${k}" style="width:auto;"${THEME_RESTRICTED.has(k) ? "" : " checked"}> ${escapeHtml(label)}
+    </label>`).join("");
+}
+function themeAvailAll(on) { document.querySelectorAll(".theme-avail").forEach(c => c.checked = on); }
+async function saveThemeAvail() {
+  const msg = document.getElementById("themeAvailMsg"), btn = document.getElementById("themeAvailSaveBtn");
+  const blocked = [...document.querySelectorAll(".theme-avail")].filter(c => !c.checked).map(c => c.value);
+  btn.disabled = true;
+  try {
+    const { error } = await sb.rpc("set_theme_restrictions", { p_restricted: blocked });
+    if (error) throw error;
+    THEME_RESTRICTED = new Set(blocked);
+    showMsg(msg, blocked.length ? `Saved. ${blocked.length} theme${blocked.length === 1 ? " is" : "s are"} now Developer-controlled.` : "Saved. Every theme is open to everyone.", "ok");
+  } catch (err) { showMsg(msg, err.message, "error"); }
+  finally { btn.disabled = false; }
+}
+
+/* ---------- Trust logo (login page) ---------- */
+const TRUST_LOGO_PATH = "trust-logo.svg";
+function trustLogoUrl() { return `${SUPABASE_URL}/storage/v1/object/public/branding/${TRUST_LOGO_PATH}`; }
+
+function loadTrustLogo() {
+  const img = document.getElementById("trustLogoPreview");
+  img.onload = () => {
+    img.style.display = "";
+    document.getElementById("trustLogoNone").style.display = "none";
+    document.getElementById("trustLogoRemoveBtn").style.display = "";
+  };
+  img.onerror = () => {
+    img.style.display = "none";
+    document.getElementById("trustLogoNone").style.display = "";
+    document.getElementById("trustLogoRemoveBtn").style.display = "none";
+  };
+  img.src = trustLogoUrl() + "?t=" + Date.now();
+}
+
+async function uploadTrustLogo() {
+  const msg = document.getElementById("trustLogoMsg");
+  msg.innerHTML = "";
+  const f = document.getElementById("trustLogoFile").files[0];
+  if (!f) { showMsg(msg, "Choose an SVG file first.", "error"); return; }
+  if (!/\.svg$/i.test(f.name) && f.type !== "image/svg+xml") { showMsg(msg, "That isn't an SVG file.", "error"); return; }
+  if (f.size > 524288) { showMsg(msg, "That file is over 512 KB. Please use a smaller SVG.", "error"); return; }
+  const text = await f.text();
+  if (!/<svg[\s>]/i.test(text)) { showMsg(msg, "That doesn't look like a valid SVG.", "error"); return; }
+  // Belt and braces: the page shows it through <img> (scripts never run), but refuse active content anyway.
+  if (/<script|<foreignObject|\son[a-z]+\s*=|javascript:/i.test(text)) {
+    showMsg(msg, "That SVG contains scripts or active content, so it can't be used. Export a plain SVG.", "error"); return;
+  }
+  const btn = document.getElementById("trustLogoUploadBtn");
+  btn.disabled = true; btn.textContent = "Uploading…";
+  const { error } = await sb.storage.from("branding").upload(TRUST_LOGO_PATH, new Blob([text], { type: "image/svg+xml" }),
+    { upsert: true, contentType: "image/svg+xml", cacheControl: "60" });
+  btn.disabled = false; btn.textContent = "Upload logo";
+  if (error) { showMsg(msg, "Upload failed: " + error.message, "error"); return; }
+  document.getElementById("trustLogoFile").value = "";
+  showMsg(msg, "Logo uploaded. It now shows on the sign-in page.", "success");
+  loadTrustLogo();
+}
+
+async function removeTrustLogo() {
+  if (!confirm("Remove the Trust logo from the sign-in page?")) return;
+  const msg = document.getElementById("trustLogoMsg");
+  const { error } = await sb.storage.from("branding").remove([TRUST_LOGO_PATH]);
+  if (error) { showMsg(msg, "Couldn't remove it: " + error.message, "error"); return; }
+  showMsg(msg, "Logo removed.", "success");
+  loadTrustLogo();
+}
+
+function setupBulkThemeTab() {
+  renderMonthThemes();
+  if (isDeveloper(PROFILE)) {
+    document.getElementById("themeAvailCard").style.display = "";
+    document.getElementById("trustLogoCard").style.display = "";
+    loadTrustLogo();
+    document.getElementById("bulkThemeLockWrap").style.display = "";
+    renderThemeAvail();
+  }
+  document.getElementById("bulkThemeSelect").innerHTML =
+    Object.entries(THEMES).map(([val, label]) => `<option value="${val}">${label}</option>`).join("");
+  document.getElementById("bulkThemeTarget").addEventListener("change", (e) => {
+    document.getElementById("bulkThemeUserListWrap").style.display = e.target.value === "selected" ? "" : "none";
+  });
+}
+
+function renderBulkThemeUserList() {
+  const wrap = document.getElementById("bulkThemeUserList");
+  // Every account a Developer can already theme one at a time via Edit
+  // theme — including hidden accounts and other Developers/Clinical
+  // Team Leads — excluding only a permanently (hard-)deleted account,
+  // which has no meaningful "current theme" left to change.
+  const list = PROFILES.filter(p => !p.deleted_by_developer);
+  wrap.innerHTML = list.map(p => `
+    <label style="display:flex;align-items:center;gap:8px;font-weight:400;margin:4px 0;">
+      <input type="checkbox" class="bulk-theme-user" value="${p.id}" style="width:auto;">
+      ${escapeHtml(p.full_name)} (${escapeHtml(p.initials)}) &middot; ${ROLE_LABEL[p.role]}
+    </label>`).join("");
+}
+
+document.getElementById("bulkThemeForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const msg = document.getElementById("bulkThemeMsg");
+  const btn = document.getElementById("bulkThemeApplyBtn");
+  const theme = document.getElementById("bulkThemeSelect").value;
+  const target = document.getElementById("bulkThemeTarget").value;
+
+  let ids = null;
+  if (target === "selected") {
+    ids = [...document.querySelectorAll(".bulk-theme-user:checked")].map(el => el.value);
+    if (!ids.length) { showMsg(msg, "Select at least one user first.", "error"); return; }
+  }
+
+  const confirmMsg = target === "all"
+    ? `Apply the "${THEMES[theme]}" theme to ALL ${PROFILES.filter(p => !p.deleted_by_developer).length} user accounts?`
+    : `Apply the "${THEMES[theme]}" theme to ${ids.length} selected account${ids.length === 1 ? "" : "s"}?`;
+  if (!await uiConfirm(confirmMsg)) return;
+
+  btn.disabled = true; btn.textContent = "Applying…";
+  try {
+    const lockSel = document.getElementById("bulkThemeLock").value;
+    const { error } = await sb.rpc("set_user_theme_bulk", {
+      p_user_ids: ids, p_theme: theme,
+      p_lock: lockSel === "lock" ? true : lockSel === "unlock" ? false : null,
+    });
+    if (error) throw error;
+    showMsg(msg, lockSel === "lock" ? "Theme applied and locked." : lockSel === "unlock" ? "Theme applied; accounts unlocked." : "Theme applied.", "ok");
+    // If this changes the Developer's OWN account (directly selected,
+    // or swept up in "All users"), reflect it immediately rather than
+    // waiting for the next page load.
+    if (target === "all" || (ids && ids.includes(PROFILE.id))) applyTheme(scheduledTheme() || theme);
+    await loadUsers();
+  } catch (err) {
+    showMsg(msg, err.message, "error");
+  } finally {
+    btn.disabled = false; btn.textContent = "Apply theme";
+  }
+});
+
+/* ---------------- bank holidays ---------------- */
+document.getElementById("holForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const msg = document.getElementById("holMsg");
+  try {
+    const { error } = await sb.rpc("set_bank_holiday", {
+      p_date: document.getElementById("holDate").value,
+      p_name: document.getElementById("holName").value.trim(),
+    });
+    if (error) throw error;
+    document.getElementById("holForm").reset();
+    await loadHolidays();
+  } catch (err) { showMsg(msg, err.message, "error"); }
+});
+
+async function loadHolidays() {
+  const { data } = await sb.from("bank_holidays").select("*").order("holiday_date");
+  const tbody = document.getElementById("holRows");
+  tbody.innerHTML = (data || []).map(h => `
+    <tr>
+      <td>${fmtDate(h.holiday_date)}</td>
+      <td>${escapeHtml(h.name)}</td>
+      <td><button class="danger" onclick="removeHoliday('${h.holiday_date}')">Remove</button></td>
+    </tr>`).join("");
+}
+
+async function removeHoliday(date) {
+  if (!await uiConfirm("Remove this bank holiday?")) return;
+  const { error } = await sb.rpc("remove_bank_holiday", { p_date: date });
+  if (error) await uiAlert(error.message); else loadHolidays();
+}
+
+/* ---------------- restricted days ---------------- */
+/* ---------------- restricted-day colour picker ---------------- */
+// A fixed table of base hues to pick from, each rendered as a mid-tone
+// swatch so they're recognisable in the picker itself — the intensity
+// slider then computes the actual shade (from a very pale tint up to
+// a bold, saturated version of that hue) used as the real highlight colour.
+const REST_HUES = [
+  { name: "Red", hue: 0 }, { name: "Orange", hue: 28 }, { name: "Amber", hue: 45 },
+  { name: "Yellow", hue: 55 }, { name: "Lime", hue: 85 }, { name: "Green", hue: 130 },
+  { name: "Teal", hue: 175 }, { name: "Blue", hue: 210 }, { name: "Indigo", hue: 245 },
+  { name: "Purple", hue: 280 }, { name: "Magenta", hue: 320 }, { name: "Pink", hue: 340 },
+];
+let REST_SELECTED_HUE = 55; // starts on Yellow, matching the old default
+
+function hslToHex(h, s, l) {
+  s /= 100; l /= 100;
+  const k = n => (n + h / 30) % 12;
+  const a = s * Math.min(l, 1 - l);
+  const f = n => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
+  const toHex = x => Math.round(255 * x).toString(16).padStart(2, "0");
+  return `#${toHex(f(0))}${toHex(f(8))}${toHex(f(4))}`;
+}
+// Intensity 0 -> very pale (barely tinted), 100 -> bold/saturated.
+function computeRestColor() {
+  const intensity = Number(document.getElementById("restIntensity").value);
+  const lightness = 95 - (intensity / 100) * 55; // 95% down to 40%
+  const saturation = 35 + (intensity / 100) * 45; // 35% up to 80%
+  return hslToHex(REST_SELECTED_HUE, saturation, lightness);
+}
+
+function renderRestColorTable() {
+  const wrap = document.getElementById("restColorTable");
+  wrap.innerHTML = REST_HUES.map(h => `
+    <button type="button" class="secondary" data-hue="${h.hue}" title="${h.name}"
+      style="width:30px;height:30px;padding:0;border-radius:6px;background:${hslToHex(h.hue, 60, 55)};${h.hue === REST_SELECTED_HUE ? "outline:2px solid #172033;outline-offset:1px;" : ""}"></button>
+  `).join("");
+  wrap.querySelectorAll("button").forEach(btn => {
+    btn.addEventListener("click", () => {
+      REST_SELECTED_HUE = Number(btn.dataset.hue);
+      renderRestColorTable();
+      updateRestColorPreview();
+    });
+  });
+}
+
+function updateRestColorPreview() {
+  const hex = computeRestColor();
+  document.getElementById("restColorValue").value = hex;
+  document.getElementById("restColorPreview").style.background = hex;
+  document.getElementById("restColorHex").textContent = hex;
+}
+
+document.getElementById("restIntensity").addEventListener("input", updateRestColorPreview);
+
+document.getElementById("restSaveFavBtn").addEventListener("click", async () => {
+  const msg = document.getElementById("restMsg");
+  const hex = document.getElementById("restColorValue").value;
+  const label = await uiPrompt("Optional label for this favourite (e.g. \"CQC visit red\"):", "", { title: "Save favourite colour" });
+  if (label === null) return; // cancelled
+  try {
+    const { error } = await sb.rpc("add_favourite_color", { p_color: hex, p_label: label || null });
+    if (error) throw error;
+    await loadFavouriteColors();
+  } catch (err) {
+    showMsg(msg, err.message, "error");
+  }
+});
+
+async function loadFavouriteColors() {
+  const { data } = await sb.from("restricted_day_favourite_colors").select("*").order("created_at", { ascending: false });
+  const wrap = document.getElementById("restFavourites");
+  if (!data || data.length === 0) {
+    wrap.innerHTML = '<span class="small">No favourites saved yet.</span>';
+    return;
+  }
+  wrap.innerHTML = data.map(f => `
+    <div style="display:flex;flex-direction:column;align-items:center;gap:2px;">
+      <button type="button" data-fav-id="${f.id}" data-fav-color="${f.color}" title="${escapeHtml(f.label || f.color)}"
+        style="width:30px;height:30px;padding:0;border-radius:6px;border:1px solid #999;background:${f.color};cursor:pointer;"></button>
+      <button type="button" data-remove-fav="${f.id}" style="border:none;background:none;color:#999;font-size:11px;cursor:pointer;padding:0;">&times;</button>
+    </div>
+  `).join("");
+  wrap.querySelectorAll("[data-fav-id]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      document.getElementById("restColorValue").value = btn.dataset.favColor;
+      document.getElementById("restColorPreview").style.background = btn.dataset.favColor;
+      document.getElementById("restColorHex").textContent = btn.dataset.favColor;
+    });
+  });
+  wrap.querySelectorAll("[data-remove-fav]").forEach(btn => {
+    btn.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      if (!await uiConfirm("Remove this favourite colour?")) return;
+      const { error } = await sb.rpc("remove_favourite_color", { p_id: Number(btn.dataset.removeFav) });
+      if (error) { await uiAlert(error.message); return; }
+      await loadFavouriteColors();
+    });
+  });
+}
+
+document.getElementById("restForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const msg = document.getElementById("restMsg");
+  const btn = document.getElementById("restSubmitBtn");
+  const site = document.getElementById("restSite").value;
+  const startDate = document.getElementById("restStartDate").value;
+  const endDate = document.getElementById("restEndDate").value;
+  const label = document.getElementById("restLabel").value.trim();
+  const highlightColor = document.getElementById("restColorValue").value;
+
+  if (endDate < startDate) {
+    showMsg(msg, "End date must be on or after the start date.", "error");
+    return;
+  }
+
+  btn.disabled = true; btn.textContent = "Saving…";
+  try {
+    if (startDate === endDate) {
+      const { error } = await sb.rpc("set_restricted_day", {
+        p_site: site, p_date: startDate, p_label: label, p_highlight_color: highlightColor,
+      });
+      if (error) throw error;
+    } else {
+      const { data: count, error } = await sb.rpc("set_restricted_range", {
+        p_site: site, p_start_date: startDate, p_end_date: endDate, p_label: label, p_highlight_color: highlightColor,
+      });
+      if (error) throw error;
+      showMsg(msg, `${count} day${count === 1 ? "" : "s"} marked (weekends and bank holidays skipped).`, "ok");
+    }
+    document.getElementById("restLabel").value = "";
+    document.getElementById("restStartDate").value = "";
+    document.getElementById("restEndDate").value = "";
+    await loadRestricted();
+  } catch (err) {
+    showMsg(msg, err.message, "error");
+  } finally {
+    btn.disabled = false; btn.textContent = "Add";
+  }
+});
+
+async function loadRestricted() {
+  const { data } = await sb.from("restricted_days").select("*").order("restricted_date");
+  const tbody = document.getElementById("restRows");
+  tbody.innerHTML = (data || []).map(r => `
+    <tr>
+      <td>${escapeHtml(SITE_LABEL[r.site] || r.site)}</td>
+      <td>${fmtDate(r.restricted_date)}</td>
+      <td>${escapeHtml(r.label)}</td>
+      <td><span style="display:inline-block;width:16px;height:16px;border-radius:3px;border:1px solid #999;vertical-align:middle;margin-right:6px;background:${r.highlight_color}"></span>${escapeHtml(r.highlight_color)}</td>
+      <td><button class="danger" onclick="removeRestricted('${r.site}','${r.restricted_date}')">Remove</button></td>
+    </tr>`).join("");
+}
+
+async function removeRestricted(site, date) {
+  if (!await uiConfirm("Remove this restricted-day marking?")) return;
+  const { error } = await sb.rpc("remove_restricted_day", { p_site: site, p_date: date });
+  if (error) await uiAlert(error.message); else loadRestricted();
+}
+
+/* ---------------- leave capacity ---------------- */
+async function loadCapacity() {
+  const msg = document.getElementById("capMsg");
+  const { data, error } = await sb.from("site_settings").select("*").order("site");
+  if (error) { showMsg(msg, error.message, "error"); return; }
+
+  const wrap = document.getElementById("capThresholds");
+  wrap.innerHTML = (data || []).map(s => `
+    <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px;">
+      <label style="margin:0;min-width:110px;">${SITE_LABEL[s.site] || s.site}</label>
+      <input type="number" min="1" style="width:90px;" id="threshold-${s.site}" value="${s.leave_capacity_threshold}">
+      <button class="secondary" onclick="saveThreshold('${s.site}')">Save</button>
+    </div>`).join("");
+}
+
+async function saveThreshold(site) {
+  const msg = document.getElementById("capMsg");
+  const value = parseInt(document.getElementById(`threshold-${site}`).value, 10);
+  if (!value || value < 1) { showMsg(msg, "Enter a threshold of at least 1.", "error"); return; }
+  try {
+    const { error } = await sb.rpc("set_capacity_threshold", { p_site: site, p_threshold: value });
+    if (error) throw error;
+    showMsg(msg, "Threshold saved.", "ok");
+  } catch (err) { showMsg(msg, err.message, "error"); }
+}
+
+/* ---------------- edit on-call eligibility ---------------- */
+let ONCALL_MODAL_USER_ID = null;
+const DEFAULT_ONCALL_COLORS = ["#2b6cb0","#2f855a","#b7791f","#9b2c2c","#6b46c1","#047481","#c05621","#3182ce"];
+function openOncallModal(id) {
+  const p = PROFILES.find(x => x.id === id);
+  if (!p) return;
+  ONCALL_MODAL_USER_ID = id;
+  document.getElementById("oncallMsg").innerHTML = "";
+  document.getElementById("oncallModalName").textContent = `${p.full_name} (${p.initials})`;
+  document.getElementById("oncallWorthing").checked = !!p.oncall_worthing;
+  document.getElementById("oncallStRichards").checked = !!p.oncall_st_richards;
+  // Pick a stable default colour from the person's own id so two people
+  // without a colour yet don't default to the exact same shade.
+  const fallback = DEFAULT_ONCALL_COLORS[Math.abs(p.id.split("-")[0].split("").reduce((a,c)=>a+c.charCodeAt(0),0)) % DEFAULT_ONCALL_COLORS.length];
+  document.getElementById("oncallColor").value = p.oncall_color || fallback;
+  document.getElementById("oncallOverlay").style.display = "flex";
+}
+function closeOncallModal() { document.getElementById("oncallOverlay").style.display = "none"; }
+
+document.getElementById("oncallForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const msg = document.getElementById("oncallMsg");
+  const btn = document.getElementById("oncallSaveBtn");
+  btn.disabled = true; btn.textContent = "Saving…";
+  try {
+    const { error } = await sb.rpc("set_user_oncall_eligibility", {
+      p_user_id: ONCALL_MODAL_USER_ID,
+      p_worthing: document.getElementById("oncallWorthing").checked,
+      p_st_richards: document.getElementById("oncallStRichards").checked,
+      p_color: document.getElementById("oncallColor").value,
+    });
+    if (error) throw error;
+    closeOncallModal();
+    await loadUsers();
+  } catch (err) {
+    showMsg(msg, err.message, "error");
+  } finally {
+    btn.disabled = false; btn.textContent = "Save";
+  }
+});
+
+/* ---------------- on-call settings ---------------- */
+async function loadOncallSettings() {
+  const msg = document.getElementById("oncallSettingsMsg");
+  const { data, error } = await sb.from("oncall_settings").select("*").order("site");
+  if (error) { showMsg(msg, error.message, "error"); return; }
+
+  const wrap = document.getElementById("oncallSettingsRows");
+  wrap.innerHTML = (data || []).map(s => `
+    <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px;">
+      <label style="margin:0;min-width:140px;">${SITE_LABEL[s.site] || s.site}</label>
+      ${isSuperuserPlus(PROFILE)
+        ? `<select id="oncallMode-${s.site}" style="width:220px;">
+             <option value="auto"${s.swap_approval_mode==='auto'?' selected':''}>Automatic</option>
+             <option value="lead_approval"${s.swap_approval_mode==='lead_approval'?' selected':''}>Requires approval</option>
+           </select>
+           <button class="secondary" onclick="saveOncallMode('${s.site}')">Save</button>`
+        : `<span>${s.swap_approval_mode === 'auto' ? 'Automatic' : 'Requires approval'}</span>`
+      }
+    </div>`).join("");
+}
+
+async function saveOncallMode(site) {
+  const msg = document.getElementById("oncallSettingsMsg");
+  const mode = document.getElementById(`oncallMode-${site}`).value;
+  try {
+    const { error } = await sb.rpc("set_oncall_swap_mode", { p_site: site, p_mode: mode });
+    if (error) throw error;
+    showMsg(msg, "Saved.", "ok");
+  } catch (err) { showMsg(msg, err.message, "error"); }
+}
+
+document.getElementById("capOverrideForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const msg = document.getElementById("capOverrideMsg");
+  const btn = document.getElementById("capOverrideBtn");
+  btn.disabled = true; btn.textContent = "Saving…";
+  try {
+    const { error } = await sb.rpc("set_capacity_override", {
+      p_site: document.getElementById("capOverrideSite").value,
+      p_date: document.getElementById("capOverrideDate").value,
+    });
+    if (error) throw error;
+    document.getElementById("capOverrideForm").reset();
+    await loadCapacityOverrides();
+  } catch (err) {
+    showMsg(msg, err.message, "error");
+  } finally {
+    btn.disabled = false; btn.textContent = "Force red";
+  }
+});
+
+async function loadCapacityOverrides() {
+  const { data } = await sb.from("capacity_overrides").select("*").order("override_date");
+  const tbody = document.getElementById("capOverrideRows");
+  tbody.innerHTML = (data || []).map(o => `
+    <tr>
+      <td>${escapeHtml(SITE_LABEL[o.site] || o.site)}</td>
+      <td>${fmtDate(o.override_date)}</td>
+      <td><button class="danger" onclick="removeCapacityOverride('${o.site}','${o.override_date}')">Remove</button></td>
+    </tr>`).join("");
+}
+
+async function removeCapacityOverride(site, date) {
+  if (!await uiConfirm("Remove this red override?")) return;
+  const { error } = await sb.rpc("remove_capacity_override", { p_site: site, p_date: date });
+  if (error) await uiAlert(error.message); else loadCapacityOverrides();
+}
+
+/* ---------------- daily backup recipients ---------------- */
+/* Easter egg management lives on its own page: easter-eggs.html (Developer only). */
+
+/* ---------------- automatic backup on/off + manual download ---------------- */
+let BK_AUTO_ON = true;
+function renderBackupAuto(st) {
+  BK_AUTO_ON = !(st && st.auto_enabled === false);
+  const when = st && st.changed_at ? " (changed " + escapeHtml(new Date(st.changed_at).toLocaleString("en-GB")) + (st.changed_by_name ? " by " + escapeHtml(st.changed_by_name) : "") + ")" : "";
+  document.getElementById("bkAutoStatus").innerHTML = BK_AUTO_ON
+    ? '<strong style="color:#2e7d32;">On</strong> <span class="small">backups are emailed automatically</span>' + when
+    : '<strong style="color:#c62828;">OFF</strong> <span class="small">backups must be downloaded manually</span>' + when;
+  const btn = document.getElementById("bkAutoBtn");
+  btn.textContent = BK_AUTO_ON ? "Switch automatic backup OFF" : "Switch automatic backup ON";
+  btn.className = BK_AUTO_ON ? "danger" : "primary";
+}
+async function loadBackupAuto() {
+  try {
+    const { data, error } = await sb.rpc("get_backup_auto_status");
+    if (error) throw error;
+    renderBackupAuto(data);
+  } catch (err) { document.getElementById("bkAutoStatus").textContent = "unknown (has schema.sql been re-run?)"; }
+}
+function setupBackupAuto() {
+  const dev = isDeveloper(PROFILE);
+  document.getElementById("bkAutoDev").style.display = dev ? "" : "none";
+  document.getElementById("bkAutoDevOnly").style.display = dev ? "none" : "";
+  document.getElementById("bkDownloadCard").style.display = isSuperuserPlus(PROFILE) ? "" : "none";
+  document.getElementById("bkAutoBtn").addEventListener("click", async () => {
+    const msg = document.getElementById("bkAutoMsg");
+    const turnOff = BK_AUTO_ON;
+    if (!await uiConfirm(turnOff
+      ? "Switch automatic backup OFF? Nothing will be emailed until it is switched back on, and every Clinical Team Lead will see a warning that backups must be downloaded manually."
+      : "Switch automatic backup back ON? Backups will be emailed again to the recipients below.", turnOff ? "Switch off automatic backup" : "Switch on automatic backup")) return;
+    try {
+      const { data, error } = await sb.rpc("developer_set_backup_auto", { p_enabled: !turnOff });
+      if (error) throw error;
+      renderBackupAuto(data);
+      showMsg(msg, turnOff ? "Automatic backup is now OFF. Clinical Team Leads will see the warning." : "Automatic backup is now ON.", "ok");
+    } catch (err) { showMsg(msg, err.message, "error"); }
+  });
+  loadBackupAuto();
+}
+async function downloadBackupNow() {
+  const msg = document.getElementById("bkDownloadMsg");
+  const btn = document.getElementById("bkDownloadBtn");
+  btn.disabled = true; btn.textContent = "Preparing…";
+  try {
+    const r = await callEdgeFunction("send-leave-backup", { mode: "download" });
+    const bin = atob(r.content_base64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const blob = new Blob([bytes], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url; link.download = r.filename || "pharmacy-portal-backup.xlsx";
+    document.body.appendChild(link); link.click(); link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    showMsg(msg, "Downloaded " + (r.filename || "the backup") + ". It is encrypted: you need the backup password to open it.", "ok");
+  } catch (err) { showMsg(msg, err.message, "error"); }
+  finally { btn.disabled = false; btn.textContent = "Download backup (Excel)"; }
+}
+
+/* ---------------- backup password (Developer sets; Clinical Team Lead+ sees status) ---------------- */
+function setupBackupPassword() {
+  const dev = isDeveloper(PROFILE);
+  document.getElementById("bkpwForm").style.display = dev ? "" : "none";
+  document.getElementById("bkpwDevOnly").style.display = dev ? "none" : "";
+  document.getElementById("bkpwShow").addEventListener("change", e => {
+    document.getElementById("bkpw1").type = e.target.checked ? "text" : "password";
+    document.getElementById("bkpw2").type = e.target.checked ? "text" : "password";
+  });
+  document.getElementById("bkpwForm").addEventListener("submit", async e => {
+    e.preventDefault();
+    const msg = document.getElementById("bkpwMsg"), a = document.getElementById("bkpw1").value, b = document.getElementById("bkpw2").value;
+    if (a !== b) return showMsg(msg, "The two passwords do not match.", "error");
+    if (a.length < 12) return showMsg(msg, "The password needs at least 12 characters.", "error");
+    if (!await uiConfirm("Set this as the backup password? Backups sent from now on will need it to open. Backups already sent keep their old password.", "Change backup password")) return;
+    const btn = document.getElementById("bkpwSaveBtn"); btn.disabled = true; btn.textContent = "Saving…";
+    try {
+      const { data, error } = await sb.rpc("developer_set_backup_password", { p_password: a });
+      if (error) throw error;
+      renderBackupPassword(data);
+      document.getElementById("bkpw1").value = ""; document.getElementById("bkpw2").value = "";
+      showMsg(msg, "Backup password saved. The next backup will use it.", "ok");
+    } catch (err) { showMsg(msg, err.message, "error"); }
+    finally { btn.disabled = false; btn.textContent = "Save password"; }
+  });
+  loadBackupPassword();
+}
+function renderBackupPassword(st) {
+  const el = document.getElementById("bkpwStatus");
+  if (st && st.is_set) {
+    el.innerHTML = '<strong style="color:#2e7d32;">Password set</strong> <span class="small">(' + (st.set_at ? "last changed " + escapeHtml(new Date(st.set_at).toLocaleString("en-GB")) : "") + (st.set_by_name ? " by " + escapeHtml(st.set_by_name) : "") + ")</span>";
+  } else {
+    el.innerHTML = '<strong style="color:#c62828;">No password set. Backups are NOT being sent until a Developer sets one.</strong>';
+  }
+}
+async function loadBackupPassword() {
+  try {
+    const { data, error } = await sb.rpc("get_backup_password_status");
+    if (error) throw error;
+    renderBackupPassword(data);
+  } catch (err) { document.getElementById("bkpwStatus").textContent = "unknown (has schema.sql been re-run?)"; }
+}
+
+/* ---------------- privacy notice (Developer) ---------------- */
+/* ---------------- Outline feedback (Developer) ---------------- */
+const FB_LABELS = {
+  "general": "General comment", "new-idea": "A new function idea",
+  "leave-requests": "Leave requests", "leave-calendar": "Two-site leave calendar", "leave-approvals": "Approvals board",
+  "oncall-rota": "On-call rota", "oncall-swaps": "On-call swaps", "oncall-autoswap": "Automatic swap mode",
+  "tasks-personal": "Task Manager", "tasks-set": "Set tasks", "huddle": "Huddle Board", "quick-links": "Quick Links",
+  "echo": "ED&G\u2122 Echo", "dashboard": "Dashboard", "notifications": "Notifications", "themes": "Themes & display"
+};
+const fbLabel = k => FB_LABELS[k] || k;
+let FB_LIST = [], FB_FILTER = "", FB_DONE = false;
+const FB_PAGE = 50;
+function fbWhen(iso) { return new Date(iso).toLocaleString("en-GB", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }); }
+/* ---- Feedback forms sent to a chosen group ---- */
+const FR_ITEMS = [
+ [
+  "leave-requests",
+  "Leave requests",
+  "Full/part day, clock dial, date ranges",
+  "Leave Manager",
+  [
+   "Annual Leave, TOIL and Study Leave, as a full day or part day (sickness is not recorded here)",
+   "Part days picked on a clock dial (07:00 to 19:00, 5-minute steps); several time ranges in one request",
+   "Single day or date range; weekends skipped automatically",
+   "Ctrl+click days on the calendar to pre-fill a request",
+   "One live request per person per day; cancel your own pending requests, singly or in bulk"
+  ]
+ ],
+ [
+  "leave-calendar",
+  "Two-site leave calendar",
+  "Both sites side by side, Off today",
+  "Leave Manager",
+  [
+   "Spreadsheet style month tabs; Worthing and St Richard's stacked on one page, with a site toggle",
+   "Lanes for Annual Leave, TOIL and Study Leave; one line per person",
+   "Numbered tiles where several people are off the same day",
+   "An Off today strip per site; hover to see who requested, allocated and approved, and when"
+  ]
+ ],
+ [
+  "leave-approvals",
+  "Approvals board",
+  "Bulk approve, capacity checks, split AL + TOIL",
+  "Leave Manager",
+  [
+   "Board of Pending, Approved and Declined requests, oldest first",
+   "Capacity check before approving (\"N pharmacists off this day\"); bulk approve or reject",
+   "Split a request into AL + TOIL, change type or times, add private approver notes",
+   "Approvers can allocate leave for the people they may approve"
+  ]
+ ],
+ [
+  "oncall-rota",
+  "On-call rota",
+  "Overnight & onsite, week sheets, Week view",
+  "On-Call Rota & Swaps",
+  [
+   "Overnight cover every day; Onsite cover on weekends and bank holidays; run separately for each site",
+   "Sunday-to-Saturday week sheets shown by initials with a personal colour and key",
+   "Show filter: Everyone, My shifts, or one pharmacist, with a shift count",
+   "Week view with four-week strips that follow today, and A3 print",
+   "Build tools sit behind a password lock; Quick build pastes dates to fill a pharmacist's shifts"
+  ]
+ ],
+ [
+  "oncall-swaps",
+  "On-call swaps",
+  "Request, accept, swap inbox",
+  "On-Call Rota & Swaps",
+  [
+   "Ctrl+click your own upcoming shifts, then a colleague's, and request the swap",
+   "1-for-1, an uneven trade, or a pure give-away; the shift shows a dashed swap badge",
+   "Your colleague accepts or declines from their Incoming inbox and is notified by the bell",
+   "Swap inbox with Incoming, Outgoing and Completed tabs; every swap is recorded in the on-call audit"
+  ]
+ ],
+ [
+  "oncall-autoswap",
+  "Automatic swap mode",
+  "Agreed swaps apply instantly",
+  "On-Call Rota & Swaps",
+  [
+   "Automatic: the swap applies the moment both pharmacists agree, with no manager step",
+   "Requires approval: the agreed swap waits on Swap Approvals for a Lead Pharmacist or above",
+   "Set per site by the Developer in Admin; a date can only be in one swap at a time"
+  ]
+ ],
+ [
+  "tasks-personal",
+  "Task Manager",
+  "Long-term and daily task lists",
+  "Task Manager",
+  [
+   "Private to each person; nobody else, including Developers, can see them",
+   "Long-term tasks with a deadline, on a board of Overdue, This week, Later and Done",
+   "Progress bar from green to amber to red, with \"N days left\"",
+   "Daily list with a progress strip; ticked tasks clear at midnight, unfinished ones can carry over",
+   "Calendar view of every task, with your own private tasks labelled Own, and an Excel export of your tasks"
+  ]
+ ],
+ [
+  "tasks-set",
+  "Set tasks",
+  "Supervisor-set tasks with progress",
+  "Task Manager",
+  [
+   "Supervisors set tasks for one or many people; never for peers of the same grade",
+   "Grouped view shows \"x of N done\", an overdue count and per-person status",
+   "Team Builder: save named teams (e.g. Team Medicine) and set a task for a whole team in one click",
+   "The recipient is notified and sees the task under \"Set for me\""
+  ]
+ ],
+ [
+  "huddle",
+  "Huddle Board",
+  "Site notices, PDFs, reactions, comments",
+  "Huddle Board, Links & Banners",
+  [
+   "Post to Worthing, St Richard's or both; pin, edit and delete (moderation by Clinical Team Leads)",
+   "Up to 10 PDF attachments per post; rich text with bold, italic, colour and links",
+   "Reactions and comments for everyone; search and full history"
+  ]
+ ],
+ [
+  "quick-links",
+  "Quick Links",
+  "Shared tiles to key systems",
+  "Huddle Board, Links & Banners",
+  [
+   "Tiles with a name, link, logo and optional text for the systems the team uses",
+   "Click once to expand the text, twice to open",
+   "Edit mode with drag-and-drop reordering; logos stored internally"
+  ]
+ ],
+ [
+  "echo",
+  "ED&G™ Echo",
+  "Instant messaging and groups",
+  "ED&G™ Echo",
+  [
+   "One-to-one chats and groups with owners; live delivery",
+   "Replies, reactions and read receipts (\"Read by n of m\"); edit within 20 seconds",
+   "Unread badges on the tile, side nav and browser tab; desktop pop-up chat on every page",
+   "Only chat members can read a conversation; admins cannot"
+  ]
+ ],
+ [
+  "dashboard",
+  "Dashboard",
+  "Customisable personal dashboard",
+  "Home, Dashboard & Alerts",
+  [
+   "Opens at sign-in (optional) or from the top bar",
+   "Tiles: Leave to approve, My leave, Task Manager, Next on-call, Off today, Huddle and Quick links",
+   "Customise by hiding, reordering and resizing tiles; saved to your account"
+  ]
+ ],
+ [
+  "notifications",
+  "Notifications",
+  "Bell alerts for leave, tasks, swaps",
+  "Home, Dashboard & Alerts",
+  [
+   "Bell with an unread count, split into Today and Earlier",
+   "Alerts for leave approved, task set, swap requested and swap approved",
+   "Mark all read or clear all"
+  ]
+ ],
+ [
+  "themes",
+  "Themes & display",
+  "Themes, monthly schedule, dark mode",
+  "Appearance",
+  [
+   "63 themes: seasonal, national-day, clinical-specialty and fun palettes, with optional animated banners",
+   "Each person picks from the allowed themes; a theme-by-month schedule can repeat yearly",
+   "Light, Dark or Inverted per person; animations on or off"
+  ]
+ ]
+];
+let FR_PICK = new Set(), FR_RESULT = null;
+function frRenderItems() {
+  const box = document.getElementById("frItems");
+  if (box.dataset.done) return; box.dataset.done = "1";
+  box.innerHTML = FR_ITEMS.map((f, i) => `<label style="display:flex;gap:8px;align-items:center;margin:0;font-weight:400;"><input type="checkbox" class="frItem" data-i="${i}" checked><span>${escapeHtml(f[1])}</span></label>`).join("");
+}
+function frRenderPeople() {
+  const box = document.getElementById("frPeople");
+  const people = (PROFILES || []).filter(p => p.active !== false);
+  box.innerHTML = people.length ? people.map(p => `<label style="display:flex;gap:8px;align-items:center;margin:0;font-weight:400;"><input type="checkbox" class="frPerson" value="${escapeHtml(p.id)}" ${FR_PICK.has(p.id) ? "checked" : ""}><span>${escapeHtml(p.full_name)} <small class="small">(${escapeHtml(ROLE_LABEL[p.role] || p.role)})</small></span></label>`).join("") : '<span class="small">No users loaded yet.</span>';
+  frCount();
+}
+function frCount() {
+  const n = document.querySelectorAll(".frPerson:checked").length;
+  document.getElementById("frPickCount").textContent = n + " selected";
+}
+function frPickRoles(roles) {
+  document.querySelectorAll(".frPerson").forEach(cb => {
+    const p = PROFILES.find(x => x.id === cb.value);
+    cb.checked = !!p && roles.includes(p.role);
+    cb.checked ? FR_PICK.add(cb.value) : FR_PICK.delete(cb.value);
+  });
+  frCount();
+}
+async function frLoadList() {
+  const { data, error } = await sb.rpc("developer_list_feedback_requests");
+  const tb = document.getElementById("frRows");
+  if (error) { showMsg(document.getElementById("frListMsg"), error.message + " (has the latest schema.sql been run?)", "error"); tb.innerHTML = ""; return; }
+  tb.innerHTML = (data || []).length ? data.map(r => `<tr>
+    <td>${escapeHtml(r.title)}</td><td>${escapeHtml(fbWhen(r.created_at))}</td>
+    <td>${Number(r.responded)} of ${Number(r.targeted)}</td><td>${r.is_open ? "Open" : "Closed"}</td>
+    <td style="white-space:nowrap;"><button type="button" class="secondary frView" data-id="${r.id}">Results</button>
+    <button type="button" class="secondary frToggle" data-id="${r.id}" data-open="${r.is_open ? 1 : 0}">${r.is_open ? "Close" : "Reopen"}</button>
+    <button type="button" class="secondary frClearRow" data-id="${r.id}">Clear responses</button></td></tr>`).join("")
+    : '<tr><td colspan="5" class="small">Nothing sent yet.</td></tr>';
+}
+async function frShowResults(id) {
+  const box = document.getElementById("frResults");
+  const { data, error } = await sb.rpc("developer_feedback_request_results", { p_id: id });
+  if (error) { showMsg(document.getElementById("frListMsg"), error.message, "error"); return; }
+  FR_RESULT = data;
+  const resp = data.responses || [];
+  const rows = data.items.map(it => {
+    const ans = p => p.answers && p.answers[it.key];
+    const yes = resp.filter(p => ans(p) && (ans(p).w === "want" || (!ans(p).w && ans(p).v))).length;
+    const no = resp.filter(p => ans(p) && ans(p).w === "no").length;
+    const notes = resp.filter(p => ans(p) && ans(p).n).map(p => `<div class="small">&ldquo;${escapeHtml(ans(p).n)}&rdquo;</div>`).join("");
+    const pct = resp.length ? Math.round(yes / resp.length * 100) : 0;
+    return `<tr><td style="width:28%;">${escapeHtml(it.label)}</td>
+      <td style="width:34%;"><div style="display:flex;align-items:center;gap:8px;"><div style="flex:1;height:10px;background:var(--surface-alt);border-radius:6px;overflow:hidden;"><div style="height:100%;width:${pct}%;background:#4caf50;"></div></div><b style="white-space:nowrap;">${yes} want &middot; ${no} don't</b></div></td><td>${notes || '<span class="small">&ndash;</span>'}</td></tr>`;
+  }).join("");
+  const general = resp.filter(p => p.general).map(p => `<div style="border:1px solid var(--border);border-radius:8px;padding:8px 12px;margin-bottom:6px;white-space:pre-wrap;">${escapeHtml(p.general)}</div>`).join("");
+  box.innerHTML = `<h3 style="margin:0 0 6px;">${escapeHtml(data.title)}</h3>
+    <p class="small">${data.answered} of ${data.targeted} answered. Responses are anonymous: you cannot see who wrote what, or who has and has not answered. Votes per function:</p>
+    <div style="overflow-x:auto;"><table><thead><tr><th>Function</th><th>I want / I don't want</th><th>Notes</th></tr></thead><tbody>${rows}</tbody></table></div>
+    <h3 style="margin:14px 0 6px;">Other comments</h3>${general || '<p class="small">None yet.</p>'}
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;"><button type="button" class="secondary" id="frCsv">Download results (CSV)</button>
+    <button type="button" class="secondary" id="frClear"${resp.length ? "" : " disabled"}>Clear responses</button></div>`;
+  document.getElementById("frCsv").addEventListener("click", frCsv);
+  document.getElementById("frClear").addEventListener("click", async () => {
+    if (!await uiConfirm(`Clear all ${resp.length} response${resp.length === 1 ? "" : "s"} to this form? The answers are deleted for good. If the form is still open, those people will see it again and can answer again. Download the CSV first if you want a copy.`, "Clear responses")) return;
+    const { error: e2 } = await sb.rpc("developer_clear_feedback_responses", { p_id: id });
+    if (e2) { showMsg(document.getElementById("frListMsg"), e2.message, "error"); return; }
+    showMsg(document.getElementById("frListMsg"), "Responses cleared.", "ok");
+    frLoadList(); frShowResults(id);
+  });
+  box.scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+function frCsv() {
+  const d = FR_RESULT; if (!d) return;
+  const q = v => '"' + String(v == null ? "" : v).replace(/"/g, '""') + '"';
+  const lines = [["Response", "Function", "Answer", "Note", "Other comment"].map(q).join(",")];
+  (d.responses || []).forEach((p, n) => {
+    d.items.forEach(it => { const a = p.answers && p.answers[it.key]; if (a) lines.push([n + 1, it.label, a.w === "want" || (!a.w && a.v) ? "I want this" : a.w === "no" ? "I don't want this" : "", a.n, ""].map(q).join(",")); });
+    if (p.general) lines.push([n + 1, "", "", "", p.general].map(q).join(","));
+  });
+  const blob = new Blob(["\ufeff" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob); a.download = "feedback-form-" + new Date().toISOString().slice(0, 10) + ".csv";
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+function setupFeedbackForms() {
+  document.getElementById("frPickPh").addEventListener("click", () => frPickRoles(["pharmacist"]));
+  document.getElementById("frPickLead").addEventListener("click", () => frPickRoles(["pharmacist", "lead_pharmacist"]));
+  document.getElementById("frPickNone").addEventListener("click", () => frPickRoles([]));
+  document.getElementById("frPeople").addEventListener("change", e => { const t = e.target; if (t.classList.contains("frPerson")) { t.checked ? FR_PICK.add(t.value) : FR_PICK.delete(t.value); frCount(); } });
+  document.getElementById("frRows").addEventListener("click", async e => {
+    const v = e.target.closest(".frView"), t = e.target.closest(".frToggle"), c = e.target.closest(".frClearRow");
+    if (v) frShowResults(Number(v.dataset.id));
+    if (c) {
+      if (!await uiConfirm("Clear all responses to this form? The answers are deleted for good. If the form is still open, people who answered will see it again. Download the CSV first if you want a copy.", "Clear responses")) return;
+      const { error } = await sb.rpc("developer_clear_feedback_responses", { p_id: Number(c.dataset.id) });
+      if (error) showMsg(document.getElementById("frListMsg"), error.message, "error");
+      else { showMsg(document.getElementById("frListMsg"), "Responses cleared.", "ok"); document.getElementById("frResults").innerHTML = ""; frLoadList(); }
+    }
+    if (t) {
+      const open = t.dataset.open === "1";
+      if (open && !await uiConfirm("Close this form? People who have not answered yet will stop seeing it.", "Close form")) return;
+      const { error } = await sb.rpc("developer_set_feedback_request_open", { p_id: Number(t.dataset.id), p_open: !open });
+      if (error) showMsg(document.getElementById("frListMsg"), error.message, "error"); else frLoadList();
+    }
+  });
+  document.getElementById("frSend").addEventListener("click", async () => {
+    const msg = document.getElementById("frSendMsg");
+    const items = [...document.querySelectorAll(".frItem:checked")].map(cb => { const f = FR_ITEMS[Number(cb.dataset.i)]; return { key: f[0], label: f[1], desc: f[2], group: f[3], details: f[4] }; });
+    const ids = [...document.querySelectorAll(".frPerson:checked")].map(cb => cb.value);
+    if (!items.length) return showMsg(msg, "Choose at least one function to ask about.", "error");
+    if (!ids.length) return showMsg(msg, "Choose who it is for.", "error");
+    if (!await uiConfirm(`Send this form to ${ids.length} ${ids.length === 1 ? "person" : "people"}? It will pop up for each of them the next time they open the app, until they submit.`, "Send form")) return;
+    const btn = document.getElementById("frSend"); btn.disabled = true;
+    try {
+      const { error } = await sb.rpc("developer_create_feedback_request", { p_title: document.getElementById("frTitle").value, p_intro: document.getElementById("frIntro").value, p_items: items, p_targets: ids });
+      if (error) throw error;
+      showMsg(msg, "Sent to " + ids.length + (ids.length === 1 ? " person." : " people.") + " Results appear below as they answer.", "ok");
+      frLoadList();
+    } catch (err) { showMsg(msg, err.message, "error"); } finally { btn.disabled = false; }
+  });
+}
+function setupFeedbackTab() {
+  setupFeedbackForms();
+  document.getElementById("fbRefresh").addEventListener("click", loadFeedback);
+  document.getElementById("fbFilter").addEventListener("change", e => { FB_FILTER = e.target.value; loadFeedbackComments(true); });
+  document.getElementById("fbMore").addEventListener("click", () => loadFeedbackComments(false));
+  document.getElementById("fbCsv").addEventListener("click", downloadFeedbackCsv);
+}
+async function loadFeedback() {
+  frRenderItems(); frRenderPeople(); frLoadList();
+  const box = document.getElementById("fbMsgBox");
+  box.innerHTML = "";
+  const { data, error } = await sb.rpc("developer_feedback_summary");
+  if (error) { showMsg(box, error.message + " (has the latest schema.sql been run?)", "error"); return; }
+  const rows = data || [];
+  const max = Math.max(1, ...rows.map(r => Number(r.votes)));
+  const tv = rows.reduce((s, r) => s + Number(r.votes), 0), tc = rows.reduce((s, r) => s + Number(r.comments), 0);
+  document.getElementById("fbTotals").textContent = tv + " vote" + (tv === 1 ? "" : "s") + ", " + tc + " comment" + (tc === 1 ? "" : "s");
+  document.getElementById("fbRows").innerHTML = rows.length ? rows.map(r => {
+    const v = Number(r.votes);
+    return `<tr><td>${escapeHtml(fbLabel(r.feature_key))}</td>
+      <td><div style="display:flex;align-items:center;gap:8px;"><div style="flex:1;height:10px;background:var(--surface-alt);border-radius:6px;overflow:hidden;"><div style="height:100%;width:${Math.round(v / max * 100)}%;background:var(--teal);"></div></div><b style="min-width:28px;text-align:right;">${v}</b></div></td>
+      <td style="text-align:right;">${Number(r.comments)}</td></tr>`;
+  }).join("") : '<tr><td colspan="3" class="small">Nothing yet.</td></tr>';
+  const sel = document.getElementById("fbFilter"), keep = sel.value;
+  sel.innerHTML = '<option value="">All topics</option>' + rows.filter(r => Number(r.comments) > 0)
+    .map(r => `<option value="${escapeHtml(r.feature_key)}">${escapeHtml(fbLabel(r.feature_key))} (${Number(r.comments)})</option>`).join("");
+  sel.value = [...sel.options].some(o => o.value === keep) ? keep : "";
+  FB_FILTER = sel.value;
+  await loadFeedbackComments(true);
+}
+async function loadFeedbackComments(reset) {
+  const box = document.getElementById("fbMsgBox");
+  if (reset) { FB_LIST = []; FB_DONE = false; }
+  const { data, error } = await sb.rpc("developer_feedback_comments", { p_feature: FB_FILTER || null, p_limit: FB_PAGE, p_offset: FB_LIST.length });
+  if (error) { showMsg(box, error.message, "error"); return; }
+  const got = data || [];
+  FB_LIST = FB_LIST.concat(got);
+  if (got.length < FB_PAGE) FB_DONE = true;
+  document.getElementById("fbList").innerHTML = FB_LIST.length ? FB_LIST.map(c => `
+    <div style="border:1px solid var(--border);border-radius:8px;padding:10px 12px;margin-bottom:8px;background:var(--surface);">
+      <div class="small" style="margin-bottom:4px;"><b>${escapeHtml(fbLabel(c.feature_key))}</b> &middot; ${escapeHtml(fbWhen(c.created_at))}${c.name ? " &middot; " + escapeHtml(c.name) : ""}${c.role ? " &middot; " + escapeHtml(c.role) : ""}${c.site ? " &middot; " + escapeHtml(c.site) : ""}</div>
+      <div style="white-space:pre-wrap;word-break:break-word;">${escapeHtml(c.comment)}</div>
+    </div>`).join("") : '<p class="small">No comments yet.</p>';
+  document.getElementById("fbMore").style.display = FB_DONE ? "none" : "";
+}
+async function downloadFeedbackCsv() {
+  const box = document.getElementById("fbMsgBox");
+  const { data, error } = await sb.rpc("developer_feedback_comments", { p_feature: FB_FILTER || null, p_limit: 5000, p_offset: 0 });
+  if (error) { showMsg(box, error.message, "error"); return; }
+  const q = v => '"' + String(v == null ? "" : v).replace(/"/g, '""') + '"';
+  const lines = [["Date", "Topic", "Comment", "Name", "Role", "Site"].map(q).join(",")]
+    .concat((data || []).map(c => [c.created_at, fbLabel(c.feature_key), c.comment, c.name, c.role, c.site].map(q).join(",")));
+  const blob = new Blob(["\ufeff" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob); a.download = "outline-feedback-" + new Date().toISOString().slice(0, 10) + ".csv";
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+
+function setupPrivacyTab() {
+  document.getElementById("pnSaveBtn").addEventListener("click", async () => {
+    const msg = document.getElementById("pnMsg");
+    const { error } = await sb.rpc("developer_save_privacy_draft", { p_title: document.getElementById("pnTitle").value, p_body: document.getElementById("pnBody").value });
+    if (error) showMsg(msg, error.message, "error"); else showMsg(msg, "Draft saved. Nobody sees it until you publish.", "ok");
+  });
+  document.getElementById("pnPreviewBtn").addEventListener("click", () =>
+    showPrivacyNoticeModal({ title: document.getElementById("pnTitle").value, body: document.getElementById("pnBody").value }, { preview: true }));
+  document.getElementById("pnPublishBtn").addEventListener("click", async () => {
+    const msg = document.getElementById("pnMsg");
+    const body = document.getElementById("pnBody").value;
+    if (/\[[^\]]+\]/.test(body) && !await uiConfirm("The text still contains [square bracket] placeholders. Publish anyway?", "Placeholders left in")) return;
+    const sel = document.getElementById("pnTarget");
+    const target = sel.value || null;
+    const targetName = target ? sel.options[sel.selectedIndex].text : "";
+    if (!await uiConfirm(target
+      ? `Publish this notice to ${targetName} only? They will have to click I agree the next time they open the app. Nobody else is affected.`
+      : "Publish this notice? Every active user will have to click I agree the next time they open the app, including people who agreed to an earlier version.", target ? "Publish to one user" : "Publish to all users")) return;
+    try {
+      const { data, error } = await sb.rpc("developer_publish_privacy_notice", { p_title: document.getElementById("pnTitle").value, p_body: body, p_target: target });
+      if (error) throw error;
+      renderPrivacy(data); showMsg(msg, target ? "Published to " + targetName + ". They will be asked to agree." : "Published to all users. Everyone will be asked to agree.", "ok");
+    } catch (err) { showMsg(msg, err.message, "error"); }
+  });
+  document.getElementById("pnTarget").addEventListener("change", updatePnPublishLabel);
+  loadPrivacy();
+}
+function updatePnPublishLabel() {
+  const sel = document.getElementById("pnTarget");
+  document.getElementById("pnPublishBtn").textContent = sel.value ? "Publish to " + sel.options[sel.selectedIndex].text : "Publish to all users";
+}
+function renderPrivacy(d) {
+  const sel = document.getElementById("pnTarget");
+  const keep = sel.value;
+  sel.innerHTML = '<option value="">All users</option>' + (d.people || []).slice().sort((x, y) => x.name.localeCompare(y.name))
+    .map(p => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.name)} (${escapeHtml(p.initials || "")})</option>`).join("");
+  sel.value = keep; if (sel.value !== keep) sel.value = "";
+  updatePnPublishLabel();
+  const l = d.latest;
+  document.getElementById("pnStatus").innerHTML = l
+    ? "version " + l.version + " on " + escapeHtml(new Date(l.published_at).toLocaleString("en-GB")) + (l.published_by_name ? " by " + escapeHtml(l.published_by_name) : "")
+    : "nothing yet. Users are not shown any notice.";
+  document.getElementById("pnCounts").textContent = l ? d.agreed + " of " + d.active_users + " active users have agreed to the notice they are currently asked to accept (latest for everyone: version " + l.version + ")." : "";
+  document.getElementById("pnPeople").innerHTML = (d.people && d.people.length)
+    ? d.people.map(p => `<tr><td>${escapeHtml(p.name)}</td><td>${escapeHtml(p.initials || "")}</td><td>${p.version == null ? "" : p.version}</td><td>${p.agreed_at ? escapeHtml(new Date(p.agreed_at).toLocaleString("en-GB")) : '<span style="color:#c62828;">Not yet</span>'}</td></tr>`).join("")
+    : '<tr><td colspan="4" class="small">Nothing published yet.</td></tr>';
+}
+async function loadPrivacy() {
+  const msg = document.getElementById("pnMsg");
+  try {
+    const { data, error } = await sb.rpc("developer_get_privacy_notice");
+    if (error) throw error;
+    document.getElementById("pnTitle").value = data.draft.title;
+    document.getElementById("pnBody").value = data.draft.body;
+    renderPrivacy(data);
+  } catch (err) { showMsg(msg, "Could not load the privacy notice (has schema.sql been re-run?): " + err.message, "error"); }
+}
+
+async function loadBackupSettings() {
+  const { data } = await sb.from("backup_settings").select("recipient_emails").eq("id", 1).maybeSingle();
+  document.getElementById("backupRecipients").value = (data && data.recipient_emails) || "";
+}
+
+document.getElementById("backupForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const msg = document.getElementById("backupMsg");
+  const btn = document.getElementById("backupSaveBtn");
+  const value = document.getElementById("backupRecipients").value.trim();
+
+  btn.disabled = true; btn.textContent = "Saving…";
+  try {
+    const { error } = await sb.rpc("set_backup_recipients", { p_emails: value || null });
+    if (error) throw error;
+    showMsg(msg, value ? "Saved." : "Cleared — will fall back to the BACKUP_TO_EMAIL secret if one is set.", "ok");
+  } catch (err) {
+    showMsg(msg, err.message, "error");
+  } finally {
+    btn.disabled = false; btn.textContent = "Save";
+  }
+});
+
+/* ---------------- daily backup send time ---------------- */
+// Parses a pg_cron 5-field schedule string ("0 19 * * *") back into
+// {hour, minute} — only ever needs to handle schedules THIS app wrote
+// (via set_backup_schedule(), always a plain daily minute/hour/*/*/*),
+// not arbitrary cron syntax.
+function parseDailyCronSchedule(schedule) {
+  const parts = (schedule || "").trim().split(/\s+/);
+  if (parts.length !== 5) return null;
+  const minute = Number(parts[0]), hour = Number(parts[1]);
+  if (!Number.isInteger(minute) || !Number.isInteger(hour)) return null;
+  return { hour, minute };
+}
+
+function updateBackupTimeLocalHint() {
+  const val = document.getElementById("backupTimeUtc").value; // "HH:MM"
+  const hint = document.getElementById("backupTimeLocalHint");
+  if (!val) { hint.textContent = ""; return; }
+  const [h, m] = val.split(":").map(Number);
+  const d = new Date();
+  d.setUTCHours(h, m, 0, 0);
+  const local = d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+  hint.textContent = `≈ ${local} UK time right now — but pg_cron has no daylight-saving awareness, so this drifts an hour during British Summer Time. Revisit this after each clock change if you want it exact.`;
+}
+
+async function loadBackupSchedule() {
+  const msg = document.getElementById("backupScheduleMsg");
+  msg.innerHTML = "";
+  try {
+    const { data, error } = await sb.rpc("get_backup_schedule");
+    if (error) throw error;
+    if (!data.scheduled) {
+      document.getElementById("backupScheduleNotSetUp").style.display = "";
+      document.getElementById("backupScheduleForm").style.display = "none";
+      return;
+    }
+    document.getElementById("backupScheduleNotSetUp").style.display = "none";
+    document.getElementById("backupScheduleForm").style.display = "";
+    const parsed = parseDailyCronSchedule(data.schedule);
+    if (parsed) {
+      document.getElementById("backupTimeUtc").value =
+        `${String(parsed.hour).padStart(2, "0")}:${String(parsed.minute).padStart(2, "0")}`;
+      updateBackupTimeLocalHint();
+    }
+    if (data.active === false) {
+      showMsg(msg, "This schedule exists but is currently paused (inactive) — contact whoever set it up via the SQL Editor if that's unexpected.", "error");
+    }
+  } catch (err) {
+    showMsg(msg, err.message, "error");
+  }
+}
+
+document.getElementById("backupTimeUtc").addEventListener("input", updateBackupTimeLocalHint);
+
+document.getElementById("backupScheduleForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const msg = document.getElementById("backupScheduleMsg");
+  const btn = document.getElementById("backupScheduleSaveBtn");
+  const val = document.getElementById("backupTimeUtc").value;
+  if (!val) { showMsg(msg, "Pick a time first.", "error"); return; }
+  const [hour, minute] = val.split(":").map(Number);
+
+  btn.disabled = true; btn.textContent = "Saving…";
+  try {
+    const { error } = await sb.rpc("set_backup_schedule", { p_hour_utc: hour, p_minute_utc: minute });
+    if (error) throw error;
+    showMsg(msg, "Saved — takes effect from the next scheduled run onwards.", "ok");
+  } catch (err) {
+    showMsg(msg, err.message, "error");
+  } finally {
+    btn.disabled = false; btn.textContent = "Save send time";
+  }
+});
+
+async function sendBackupNow() {
+  const recipients = document.getElementById("backupRecipients").value.trim();
+  if (!await uiConfirm(
+    recipients
+      ? `Send the backup right now to: ${recipients}?`
+      : "No recipients are saved above yet — this will only work if a BACKUP_TO_EMAIL secret is set instead. Send anyway?"
+  )) return;
+
+  const msg = document.getElementById("backupSendMsg");
+  const btn = document.getElementById("backupSendBtn");
+  btn.disabled = true; btn.textContent = "Sending…";
+  try {
+    const result = await callEdgeFunction("send-leave-backup", {});
+    showMsg(msg, `Sent — ${result.months} month tab${result.months === 1 ? "" : "s"}, ${result.requests} leave record${result.requests === 1 ? "" : "s"} in the workbook.`, "ok");
+  } catch (err) {
+    showMsg(msg, err.message, "error");
+  } finally {
+    btn.disabled = false; btn.textContent = "Send backup now";
+  }
+}
+
+/* ---------------- leave records ---------------- */
+async function loadLeave() {
+  const { data, error } = await sb.from("leave_requests").select("*").eq("deleted", false)
+    .order("leave_date", { ascending: false }).limit(300);
+  const tbody = document.getElementById("leaveRows");
+  if (error) { showMsg(document.getElementById("leaveMsg"), error.message, "error"); return; }
+
+  tbody.innerHTML = (data || []).map(r => {
+    const p = PROFILES.find(x => x.id === r.user_id);
+    return `<tr>
+      <td>${fmtDate(r.leave_date)}</td>
+      <td>${escapeHtml(p ? `${p.full_name} (${p.initials})` : "?")}</td>
+      <td>${LEAVE_TYPE_LABEL[r.leave_type]}${r.leave_type === "toil_part_day" && r.toil_ranges && r.toil_ranges.length ? ` (${formatToilRanges(r.toil_ranges)})` : ""}${r.leave_type === "annual_part_day" && r.annual_leave_ranges && r.annual_leave_ranges.length ? ` (${formatToilRanges(r.annual_leave_ranges)})` : ""}${r.leave_type === "full_day_split" ? ` (AL: ${formatToilRanges(r.annual_leave_ranges)}; TOIL: ${formatToilRanges(r.toil_ranges)})` : ""}${r.leave_type === "study_leave" && r.study_ranges && r.study_ranges.length ? ` (${formatToilRanges(r.study_ranges)})` : ""}${r.requested_by && r.requested_by !== r.user_id ? ` <span class="badge study">Allocated</span>` : ""}${rangesAmendmentNote(r) ? `<br><span class="small">${escapeHtml(rangesAmendmentNote(r))}</span>` : ""}</td>
+      <td><span class="badge ${r.status}">${r.status}</span></td>
+      <td class="small">${fmtDateTime(r.requested_at)}</td>
+      <td style="white-space:nowrap;">
+        <button class="secondary" onclick="editLeave('${r.id}','${r.leave_date}','${r.leave_type}')">Edit</button>
+        ${r.status !== "pending" ? `<button class="secondary" onclick="unapproveLeave('${r.id}','${r.status}')">${r.status === "rejected" ? "Unreject" : "Unapprove"}</button>` : ""}
+        <button class="danger" onclick="deleteLeave('${r.id}')">Delete</button>
+      </td>
+    </tr>`;
+  }).join("");
+}
+
+/* ---------------- Excel export ---------------- */
+function leaveRowsFor(status, data) {
+  const rows = data.filter(r => r.status === status).map(r => {
+    const p = PROFILES.find(x => x.id === r.user_id);
+    const req = PROFILES.find(x => x.id === r.requested_by);
+    const appr = r.approved_by ? PROFILES.find(x => x.id === r.approved_by) : null;
+    const siteText = r.snapshot_cross_site
+      ? Object.values(SITE_LABEL).join(" & ")
+      : (SITE_LABEL[r.snapshot_primary_site] || r.snapshot_primary_site || "");
+    return {
+      "Date": new Date(`${r.leave_date}T00:00:00`),
+      "Person": p ? p.full_name : "?",
+      "Initials": p ? p.initials : "?",
+      "Site": siteText,
+      "Leave Type": LEAVE_TYPE_LABEL[r.leave_type] || r.leave_type,
+      "Annual Leave Hours": (r.leave_type === "full_day_split" || r.leave_type === "annual_part_day") && r.annual_leave_ranges && r.annual_leave_ranges.length ? formatToilRanges(r.annual_leave_ranges) : "",
+      "TOIL Time Ranges": r.toil_ranges && r.toil_ranges.length ? formatToilRanges(r.toil_ranges) : "",
+      "Study Leave Hours": r.leave_type === "study_leave" && r.study_ranges && r.study_ranges.length ? formatToilRanges(r.study_ranges) : "",
+      "Originally Requested": rangesAmendmentNote(r).replace(/^Originally requested: /, ""),
+      "Requested By": req ? req.full_name : "?",
+      "Allocated": r.requested_by && r.requested_by !== r.user_id ? "Yes" : "",
+      "Requested At": r.requested_at ? new Date(r.requested_at) : "",
+      "Actioned By": appr ? appr.full_name : "",
+      "Actioned At": r.approved_at ? new Date(r.approved_at) : "",
+      "Rejected Reason": r.rejected_reason || "",
+    };
+  });
+  return rows.length ? rows : [{ "Note": "No records" }];
+}
+
+async function exportLeaveExcel() {
+  const btn = document.getElementById("exportBtn");
+  const msg = document.getElementById("leaveMsg");
+  btn.disabled = true; btn.textContent = "Exporting…";
+  try {
+    const { data, error } = await sb.from("leave_requests").select("*")
+      .eq("deleted", false).order("leave_date", { ascending: true }).limit(10000);
+    if (error) throw error;
+
+    const now = new Date();
+    const sheets = [];
+    // Info sheet first, so anyone opening the file later — even
+    // without checking the filename — knows exactly when it was
+    // generated and by whom, not just what's in it.
+    sheets.push({ name: "Info", skipHeader: true, rows: [
+      { "Field": "Exported At", "Value": fmtDateTime(now.toISOString()) },
+      { "Field": "Exported By", "Value": PROFILE ? `${PROFILE.full_name} (${PROFILE.initials})` : "?" },
+    ] });
+    [["Approved", "approved"], ["Pending", "pending"], ["Rejected", "rejected"]].forEach(([label, status]) => {
+      sheets.push({ name: label, rows: leaveRowsFor(status, data || []) });
+    });
+
+    // Date AND time in the filename — exporting more than once in the
+    // same day used to produce the same filename every time.
+    const pad = (n) => String(n).padStart(2, "0");
+    const stamp = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}`;
+    MiniXlsx.download(`leave-export-${stamp}.xlsx`, sheets);
+  } catch (err) {
+    showMsg(msg, err.message || "Export failed.", "error");
+  } finally {
+    btn.disabled = false; btn.textContent = "Export to Excel";
+  }
+}
+
+async function editLeave(id, currentDate, currentType) {
+  const newDate = await uiPrompt("New date:", currentDate, { type: "date", required: true, title: "Edit leave" });
+  if (!newDate) return;
+  const newType = await uiPrompt(
+    "New leave type (full_day / annual_part_day / toil_full_day / toil_part_day / study_leave):",
+    currentType, { required: true, title: "Edit leave" }
+  );
+  if (!newType) return;
+  let newAnnualRanges = null;
+  if (newType === "annual_part_day") {
+    const text = await uiPrompt(
+      "Time ranges, comma-separated (e.g. 08:00-10:00, 16:00-18:00):", "",
+      { required: true, title: "Edit leave" }
+    );
+    if (!text) return;
+    newAnnualRanges = parseToilRangesText(text);
+    if (!newAnnualRanges) {
+      await uiAlert("Couldn't parse those time ranges — please use the format 08:00-10:00, 16:00-18:00.");
+      return;
+    }
+  }
+  let newToilRanges = null;
+  if (newType === "toil_part_day") {
+    const text = await uiPrompt(
+      "Time ranges, comma-separated (e.g. 08:00-10:00, 16:00-18:00):", "",
+      { required: true, title: "Edit leave" }
+    );
+    if (!text) return;
+    newToilRanges = parseToilRangesText(text);
+    if (!newToilRanges) {
+      await uiAlert("Couldn't parse those time ranges — please use the format 08:00-10:00, 16:00-18:00.");
+      return;
+    }
+  }
+  let newStudyRanges = null;
+  if (newType === "study_leave") {
+    const text = await uiPrompt(
+      "Time ranges for a PART DAY, comma-separated (e.g. 08:00-10:00) — leave blank for a full day:", "",
+      { title: "Edit leave" }
+    );
+    if (text === null) return;
+    if (text.trim()) {
+      newStudyRanges = parseToilRangesText(text);
+      if (!newStudyRanges) {
+        await uiAlert("Couldn't parse those time ranges — please use the format 08:00-10:00, 16:00-18:00.");
+        return;
+      }
+    }
+  }
+  const note = await uiPrompt("Note for the audit trail (optional):", "", { title: "Edit leave" });
+  if (note === null) return;
+  const { error } = await sb.rpc("edit_leave", {
+    p_leave_id: id, p_new_date: newDate, p_new_type: newType, p_note: note || null,
+    p_new_toil_ranges: newToilRanges, p_new_study_ranges: newStudyRanges, p_new_annual_ranges: newAnnualRanges,
+  });
+  if (error) { await uiAlert(error.message); return; }
+  await loadLeave();
+}
+async function unapproveLeave(id, status) {
+  const note = await uiPrompt("Optional note for the audit trail:", "", { title: status === "rejected" ? "Unreject leave" : "Unapprove leave" });
+  if (note === null) return;
+  const { error } = await sb.rpc("unapprove_leave", { p_leave_id: id, p_note: note || null });
+  if (error) { await uiAlert(error.message); return; }
+  await loadLeave();
+}
+async function deleteLeave(id) {
+  const note = await uiPrompt(
+    "A note is required to delete this leave request. Why is it being removed?", "",
+    { required: true, title: "Delete leave", type: "textarea" }
+  );
+  if (!note || !note.trim()) return;
+  const { error } = await sb.rpc("delete_leave", { p_leave_id: id, p_note: note });
+  if (error) { await uiAlert(error.message); return; }
+  await loadLeave();
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,540 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self' https://*.supabase.co; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none';">
+<title>Approvals — Pharmacy Portal</title>
+<script>
+// Applies the last-known colour theme/mode (cached by applyTheme()/
+// applyColorMode() in shared.js) before first paint, so a user who
+// picked Dark or Inverted doesn't see a flash of the light page while
+// their profile loads. The profile itself (fetched in requireAuth())
+// remains the source of truth and corrects this on every page load.
+(function(){try{var m=localStorage.getItem('lm_color_mode'),t=localStorage.getItem('lm_theme');if(m)document.documentElement.setAttribute('data-color-mode',m);if(t)document.documentElement.setAttribute('data-theme',t);}catch(e){}})();
+</script>
+<link rel="stylesheet" href="shared.css?v=202611132100">
+<script src="vendor/supabase-js-2.45.4.min.js"></script>
+<style>
+  .ap-wrap{max-width:1280px;margin:0 auto;}
+  .ap-top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px;}
+  .ap-tools{display:flex;gap:10px;align-items:center;flex-wrap:wrap;}
+  .ap-tools>button{width:auto;margin:0;}
+  .ap-chips{display:flex;gap:6px;flex-wrap:wrap;}
+  .ap-chips button{width:auto;margin:0;padding:4px 12px;font-size:13px;border-radius:999px;background:var(--surface);border:1px solid var(--border);color:inherit;cursor:pointer;}
+  .ap-chips button.on{background:var(--teal);border-color:var(--teal);color:#fff;font-weight:800;}
+  .ap-grid{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) minmax(0,1fr);gap:14px;align-items:start;}
+  .ap-col{background:var(--surface-alt,rgba(100,116,139,.08));border:1px solid var(--border);border-radius:14px;padding:10px;min-width:0;}
+  .ap-col header{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:2px 2px 10px;}
+  .ap-col h3{margin:0;font-size:15px;display:flex;align-items:center;gap:8px;}
+  .ap-col h3 i{width:10px;height:10px;border-radius:50%;display:inline-block;}
+  .ap-col h3 b{font-size:12px;font-weight:800;padding:0 8px;border-radius:999px;background:var(--border);line-height:20px;}
+  .ap-list{display:flex;flex-direction:column;gap:10px;}
+  .ap-card{background:var(--surface);border:1px solid var(--border);border-top:4px solid #b45309;border-radius:10px;padding:10px 12px;min-width:0;}
+  .ap-card.flag{border-top-color:#b91c1c;}
+  .ap-card.done.ok{border-top-color:#15803d;}.ap-card.done.no{border-top-color:#b91c1c;}
+  .ap-row{display:flex;gap:10px;align-items:flex-start;}
+  .ap-row input{width:20px;height:20px;margin:2px 0 0;accent-color:var(--teal);flex:none;}
+  .ap-main{flex:1;min-width:0;}
+  .ap-name{font-weight:800;overflow-wrap:anywhere;}
+  .ap-sub{font-size:13px;opacity:.85;}
+  .ap-tags{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;}
+  .ap-warn{margin-top:8px;font-size:12.5px;font-weight:700;color:#b45309;background:rgba(180,83,9,.12);border-radius:8px;padding:4px 8px;}
+  .ap-by{font-size:12px;opacity:.7;margin-top:6px;overflow-wrap:anywhere;}
+  .ap-act{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px;}
+  .ap-act button{width:auto;margin:0;padding:4px 12px;font-size:13px;}
+  .ap-group{cursor:pointer;}
+  .grp-day{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 0;border-bottom:1px solid var(--border);}
+  .grp-day.flag{border-left:4px solid #b45309;padding-left:8px;}
+  @media (max-width:900px){.ap-grid{grid-template-columns:minmax(0,1fr);}}
+</style>
+</head>
+<body>
+<div class="topbar" id="topbar"></div>
+<div class="wrap">
+  <div class="ap-wrap">
+    <div class="ap-top">
+      <h1 style="margin:0;">Leave approvals</h1>
+      <div class="ap-tools"><select id="apPerson" aria-label="Filter by person" style="display:none;width:auto;margin:0;min-width:200px;"></select>
+        <button type="button" class="primary" id="apBulk" disabled onclick="bulkApprove()">Approve selected (0)</button></div>
+    </div>
+    <div id="msg"></div>
+    <div id="clashSummary"></div>
+    <div class="ap-grid">
+      <section class="ap-col" aria-label="Pending"><header><h3><i style="background:#b45309"></i>Pending <b id="nPend">0</b></h3></header><div id="colPend" class="ap-list"></div><p id="empty" class="small" style="display:none;">No pending requests.</p></section>
+      <section class="ap-col" aria-label="Approved"><header><h3><i style="background:#15803d"></i>Approved <b id="nAppr">0</b></h3><span class="small">last 14 days</span></header><div id="colAppr" class="ap-list"></div></section>
+      <section class="ap-col" aria-label="Declined"><header><h3><i style="background:#b91c1c"></i>Declined <b id="nRej">0</b></h3><span class="small">last 14 days</span></header><div id="colRej" class="ap-list"></div></section>
+    </div>
+  </div>
+</div>
+
+<div class="overlay" id="grpOverlay" style="display:none;" onclick="if(event.target===this)closeGroup()">
+  <div class="modal modal-wide">
+    <h3 id="grpTitle">Multiple dates</h3>
+    <p class="small">Action days one at a time. Approving or rejecting every day closes this window.</p>
+    <div id="grpBody"></div>
+    <div class="modal-actions"><button type="button" class="secondary" onclick="closeGroup()">Close</button></div>
+  </div>
+</div>
+
+<!-- Split Full Day: Annual Leave + TOIL modal -->
+<div class="overlay" id="splitLeaveOverlay" style="display:none;">
+  <div class="modal modal-wide">
+    <h3>Split: Annual Leave + TOIL</h3>
+    <p class="small">For when this person doesn't have enough annual leave to cover the whole day — mark exactly which hours are annual leave and which are TOIL. This approves the request as a split day; the date and person stay the same.</p>
+    <div id="splitLeaveMsg"></div>
+
+    <label>Annual leave hours</label>
+    <div id="splitAlPicker"></div>
+
+    <label style="margin-top:10px;">TOIL hours</label>
+    <div id="splitToilPicker"></div>
+
+    <label>Note for the audit trail (required)</label>
+    <input type="text" id="splitLeaveNote" placeholder="e.g. Not enough AL left this year — 3h AL, rest TOIL">
+    <div class="modal-actions">
+      <button type="button" class="secondary" onclick="closeSplitLeaveModal()">Cancel</button>
+      <button type="button" class="primary" id="splitLeaveSaveBtn" onclick="saveSplitLeave()">Approve split</button>
+    </div>
+  </div>
+</div>
+
+<script src="shared.js?v=202612021800"></script>
+<script>
+let PROFILE = null;
+let PROFILES = [];
+let PENDING = [];
+
+(async () => {
+  PROFILE = await requireAuth(["lead_pharmacist","superuser","developer","pharmacy_admin"]);
+  if (!PROFILE) return;
+  const { data } = await sb.from("profiles").select("id, full_name, initials, role, suspended_last_day");
+  PROFILES = data || [];
+  await load();
+})();
+
+function nameFor(id) {
+  const p = PROFILES.find(x => x.id === id);
+  return p ? `${p.full_name} (${p.initials})` : "?";
+}
+
+// "1st", "2nd", "3rd", "4th", ... (standard English ordinal suffix).
+function ordinalLabel(n) {
+  const suffixes = ["th", "st", "nd", "rd"];
+  const v = n % 100;
+  return n + (suffixes[(v - 20) % 10] || suffixes[v] || suffixes[0]);
+}
+
+function sitesFor(r) {
+  return r.snapshot_cross_site ? ["worthing", "st_richards"] : [r.snapshot_primary_site];
+}
+
+// Flags whether a request's date is, at any site it applies to, either
+// (a) a Clinical Team Lead's forced-red capacity override, (b) marked
+// as an explicit Restricted Day, or (c) auto-flagged because that
+// site's leave-capacity threshold has been met that day. Any of these
+// means the approver should be alerted before actioning it.
+function restrictionFlagFor(r, ctx) {
+  const sites = sitesFor(r);
+  for (const site of sites) {
+    if (ctx.overrides[site] && ctx.overrides[site].has(r.leave_date)) return "override";
+  }
+  for (const site of sites) {
+    if (ctx.restricted[site] && ctx.restricted[site][r.leave_date]) return "restricted";
+  }
+  for (const site of sites) {
+    const threshold = ctx.threshold[site];
+    if (!threshold) continue;
+    const ids = new Set();
+    ctx.sameRangeAll.forEach(x => {
+      if (x.leave_date !== r.leave_date) return;
+      const xSites = x.snapshot_cross_site ? ["worthing", "st_richards"] : [x.snapshot_primary_site];
+      if (xSites.includes(site)) ids.add(x.user_id);
+    });
+    if (ids.size >= threshold) return "capacity";
+  }
+  return null;
+}
+
+function restrictionLabel(flag) {
+  if (flag === "override") return "Capacity override — forced critical";
+  if (flag === "restricted") return "Marked as a Restricted Day";
+  if (flag === "capacity") return "Leave capacity threshold reached";
+  return "";
+}
+
+// True if this person has ANOTHER live (pending/approved) request for
+// the same date — the "1hr TOIL approved, now wants the whole day"
+// scenario. ctx.sameRangeAll already covers pending+approved requests
+// across the visible date range, so a count > 1 for this user+date
+// means something besides this row itself is also on record.
+function stackedFor(r, ctx) {
+  return ctx.sameRangeAll.filter(x => x.user_id === r.user_id && x.leave_date === r.leave_date).length > 1;
+}
+
+async function load() {
+  const { data, error } = await sb
+    .from("leave_requests")
+    .select("*")
+    .eq("status", "pending")
+    .eq("deleted", false)
+    .order("requested_at", { ascending: true });
+
+  const colPend = document.getElementById("colPend");
+  const empty = document.getElementById("empty");
+  const clashEl = document.getElementById("clashSummary");
+  colPend.innerHTML = "";
+  clashEl.innerHTML = "";
+
+  if (error) { showMsg(document.getElementById("msg"), error.message, "error"); return; }
+  if (!data || data.length === 0) { PENDING = []; empty.style.display = ""; document.getElementById("nPend").textContent = 0; renderChips(); renderGroup(); await loadDecided(); return; }
+  empty.style.display = "none";
+  PENDING = data;
+
+  // Bulk-load everything needed to flag restricted/at-capacity days
+  // across the whole pending list in a few queries, rather than one
+  // per row: site thresholds, red overrides, restricted-day labels,
+  // and every live (pending/approved, any type) request spanning the
+  // date range the pending list covers.
+  const dates = data.map(r => r.leave_date);
+  const minDate = dates.reduce((a, b) => (a < b ? a : b));
+  const maxDate = dates.reduce((a, b) => (a > b ? a : b));
+
+  const [{ data: settings }, { data: overridesRaw }, { data: restrictedRaw }, { data: sameRangeAll }] = await Promise.all([
+    sb.from("site_settings").select("*"),
+    sb.from("capacity_overrides").select("*").gte("override_date", minDate).lte("override_date", maxDate),
+    sb.from("restricted_days").select("*").gte("restricted_date", minDate).lte("restricted_date", maxDate),
+    sb.from("leave_requests").select("id, user_id, leave_date, requested_at, status, snapshot_primary_site, snapshot_cross_site")
+      .eq("deleted", false).in("status", ["pending", "approved"])
+      .gte("leave_date", minDate).lte("leave_date", maxDate),
+  ]);
+
+  const ctx = { threshold: {}, overrides: {}, restricted: {}, sameRangeAll: sameRangeAll || [] };
+  (settings || []).forEach(s => ctx.threshold[s.site] = s.leave_capacity_threshold);
+  (overridesRaw || []).forEach(o => {
+    ctx.overrides[o.site] = ctx.overrides[o.site] || new Set();
+    ctx.overrides[o.site].add(o.override_date);
+  });
+  (restrictedRaw || []).forEach(rd => {
+    ctx.restricted[rd.site] = ctx.restricted[rd.site] || {};
+    ctx.restricted[rd.site][rd.restricted_date] = rd;
+  });
+
+  // data is already ordered oldest-requested-first across EVERY leave
+  // type — Annual Leave, TOIL, and Study Leave all share one queue —
+  // so grouping by date preserves "who applied first" order within
+  // each group for free, and the row index doubles as the overall
+  // 1st/2nd/3rd submission order for the whole list.
+  data.sort((a, b) => new Date(a.requested_at) - new Date(b.requested_at));
+  const byDate = {};
+  data.forEach(r => { (byDate[r.leave_date] = byDate[r.leave_date] || []).push(r); });
+
+  const clashDates = Object.keys(byDate).filter(d => byDate[d].length > 1).sort();
+  if (clashDates.length > 0) {
+    clashEl.innerHTML = clashDates.map(date => {
+      const names = byDate[date].map(r => nameFor(r.user_id)).join(", ");
+      return `<div class="banner-warning">${byDate[date].length} pharmacists have requested ${fmtDate(date)}: ${escapeHtml(names)} (in order applied).</div>`;
+    }).join("");
+  }
+
+  data.forEach(r => {
+    const tp = PROFILES.find(p => p.id === r.user_id);
+    r._blocked = !canProcessLeaveForRole(PROFILE, tp);
+    r._restrictionFlag = restrictionFlagFor(r, ctx);
+    r._stacked = stackedFor(r, ctx);
+    r._bulkOk = !r._blocked && !r._restrictionFlag && r.leave_type !== "toil_part_day";
+  });
+  // A range of dates requested together (same person, same moment, same type) becomes ONE tile.
+  const gKey = (x) => [x.user_id, x.requested_at, x.leave_type].join("|");
+  const gCount = {}; data.forEach(x => { gCount[gKey(x)] = (gCount[gKey(x)] || 0) + 1; });
+  const gDone = new Set();
+  data.forEach((r, index) => {
+    if (gCount[gKey(r)] > 1) {
+      if (gDone.has(gKey(r))) return;
+      gDone.add(gKey(r));
+      colPend.appendChild(groupCard(data.filter(x => gKey(x) === gKey(r)), index));
+      return;
+    }
+    const targetProfile = PROFILES.find(p => p.id === r.user_id);
+    const blocked = !canProcessLeaveForRole(PROFILE, targetProfile);
+    const clashCount = byDate[r.leave_date].length;
+    r._restrictionFlag = restrictionFlagFor(r, ctx);
+    r._stacked = stackedFor(r, ctx);
+    // Same numbering as the calendar: everyone's live (pending + approved) requests for this date at this
+    // site, numbered 1, 2, 3... in the order they were applied for. Nothing shown when it is the only one.
+    const dayGroup = ctx.sameRangeAll.filter(x => x.leave_date === r.leave_date &&
+      (x.snapshot_primary_site === r.snapshot_primary_site || x.snapshot_cross_site === true))
+      .sort((p, q) => new Date(p.requested_at) - new Date(q.requested_at));
+    const dayPos = dayGroup.findIndex(x => x.id === r.id);
+    const dayOrd = dayGroup.length > 1 && dayPos >= 0 ? `<sup class="day-ord" title="${dayPos + 1} of ${dayGroup.length} requests for this day, in the order applied for">${dayPos + 1}</sup>` : "";
+    const afterLast = targetProfile && targetProfile.suspended_last_day && r.leave_date > targetProfile.suspended_last_day;
+    const typeTxt = `${LEAVE_TYPE_LABEL[r.leave_type]}${r.leave_type === "toil_part_day" && r.toil_ranges && r.toil_ranges.length ? ` (${formatToilRanges(r.toil_ranges)})` : ""}${r.leave_type === "annual_part_day" && r.annual_leave_ranges && r.annual_leave_ranges.length ? ` (${formatToilRanges(r.annual_leave_ranges)})` : ""}${r.leave_type === "study_leave" && r.study_ranges && r.study_ranges.length ? ` (${formatToilRanges(r.study_ranges)})` : ""}`;
+    // bulk-approvable only when nothing needs a human decision beyond a click
+    r._bulkOk = !blocked && !r._restrictionFlag && r.leave_type !== "toil_part_day";
+    const card = document.createElement("div");
+    card.className = "ap-card" + (clashCount > 1 || r._restrictionFlag ? " flag" : "");
+    card.dataset.user = r.user_id;
+    card.innerHTML = `
+      <div class="ap-row"><input type="checkbox" class="ap-sel" data-id="${r.id}" aria-label="Select ${escapeHtml(nameFor(r.user_id))}" ${r._bulkOk ? "" : "disabled"}>
+        <div class="ap-main"><div class="ap-name">${escapeHtml(nameFor(r.user_id))}</div>
+          <div class="ap-sub">${fmtDate(r.leave_date)}${dayOrd} &middot; ${typeTxt}</div></div>
+        <span class="badge study" title="Order applied for">${ordinalLabel(index + 1)}</span></div>
+      <div class="ap-tags">
+        ${r._stacked ? `<span class="badge pending" title="This person has another live request for the same date.">Additional request</span>` : ""}
+        ${clashCount > 1 ? `<span class="badge pending" title="More than one pending request for this date">${clashCount} pending</span>` : ""}
+        ${r.requested_by && r.requested_by !== r.user_id ? `<span class="badge study">Allocated</span>` : ""}
+        ${afterLast ? `<span class="badge" style="background:#c9ccd1;color:#4b5563;" title="This person's account was suspended with a last working day of ${escapeHtml(fmtDate(targetProfile.suspended_last_day))}.">After last day</span>` : ""}
+      </div>
+      ${r._restrictionFlag ? `<div class="ap-warn" title="${escapeHtml(restrictionLabel(r._restrictionFlag))}">&#9888; ${escapeHtml(restrictionLabel(r._restrictionFlag))}</div>` : ""}
+      ${rangesAmendmentNote(r) ? `<div class="ap-by">${escapeHtml(rangesAmendmentNote(r))}</div>` : ""}
+      <div class="ap-by">Requested ${fmtDateTime(r.requested_at)} by ${escapeHtml(nameFor(r.requested_by))}</div>
+      <div class="ap-act">${blocked
+          ? '<span class="small">Awaiting another approver</span>'
+          : `<button class="primary" onclick="approve('${r.id}')">Approve</button>
+             <button class="danger" onclick="reject('${r.id}')">Reject</button>
+             ${r.leave_type === "full_day" ? `<button class="secondary" onclick="doSplitLeave('${r.id}')">Split: AL + TOIL</button>` : ""}
+             ${r.leave_type !== "full_day_split" && !isPharmacyAdmin(PROFILE) ? `<button class="secondary" onclick="doChangeType('${r.id}')">Change type / times</button>` : ""}`}
+      </div>`;
+    colPend.appendChild(card);
+  });
+  document.getElementById("nPend").textContent = colPend.children.length;
+  renderChips();
+  renderGroup();
+  await loadDecided();
+}
+
+let AP_FILTER = "";
+function renderChips() {
+  const ids = [...new Set(PENDING.map(r => r.user_id))];
+  if (AP_FILTER && !ids.includes(AP_FILTER)) AP_FILTER = "";
+  const sel = document.getElementById("apPerson");
+  sel.style.display = ids.length > 1 ? "" : "none";
+  sel.innerHTML = '<option value="">Everyone</option>' + ids.map(id => `<option value="${id}">${escapeHtml(nameFor(id))}</option>`).join("");
+  sel.value = AP_FILTER;
+  applyFilter();
+}
+function applyFilter() {
+  document.querySelectorAll("#colPend .ap-card").forEach(c => { c.style.display = !AP_FILTER || c.dataset.user === AP_FILTER ? "" : "none"; });
+  updBulk();
+}
+const selIds = () => [...document.querySelectorAll("#colPend .ap-sel:checked")].flatMap(i => (i.dataset.ids || i.dataset.id).split(","));
+function updBulk() {
+  const n = selIds().length;
+  const b = document.getElementById("apBulk"); b.disabled = !n; b.textContent = `Approve selected (${n})`;
+}
+document.getElementById("apPerson").addEventListener("change", (e) => { AP_FILTER = e.target.value; applyFilter(); });
+document.addEventListener("change", (e) => { if (e.target.classList && e.target.classList.contains("ap-sel")) updBulk(); });
+
+// Recently decided requests (last 14 days) fill the Approved / Declined columns.
+async function loadDecided() {
+  const since = new Date(Date.now() - 14 * 86400000).toISOString();
+  const { data, error } = await sb.from("leave_requests").select("*").in("status", ["approved", "rejected"]).eq("deleted", false)
+    .gte("updated_at", since).order("updated_at", { ascending: false }).limit(60);
+  const rows = error ? [] : (data || []);
+  const mk = (r, ok) => `<div class="ap-card done ${ok ? "ok" : "no"}"><div class="ap-name">${escapeHtml(nameFor(r.user_id))}</div>
+    <div class="ap-sub">${fmtDate(r.leave_date)} &middot; ${LEAVE_TYPE_LABEL[r.leave_type] || ""}</div>
+    <div class="ap-by">${ok ? "Approved" : "Declined"} by ${escapeHtml(nameFor(r.approved_by))}${r.approved_at ? " on " + escapeHtml(fmtDateTime(r.approved_at)) : ""}</div>
+    ${!ok && r.rejected_reason ? `<div class="ap-by">Reason: ${escapeHtml(r.rejected_reason)}</div>` : ""}</div>`;
+  const ap = rows.filter(r => r.status === "approved"), rj = rows.filter(r => r.status === "rejected");
+  document.getElementById("colAppr").innerHTML = ap.map(r => mk(r, true)).join("") || '<p class="small">None</p>';
+  document.getElementById("colRej").innerHTML = rj.map(r => mk(r, false)).join("") || '<p class="small">None</p>';
+  document.getElementById("nAppr").textContent = ap.length; document.getElementById("nRej").textContent = rj.length;
+}
+
+function groupMembers(key) { return PENDING.filter(x => [x.user_id, x.requested_at, x.leave_type].join("|") === key).sort((a, b) => a.leave_date.localeCompare(b.leave_date)); }
+function dayLabel(iso) { return new Date(iso + "T12:00:00Z").toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }); }
+function groupCard(g, index) {
+  g = g.slice().sort((a, b) => a.leave_date.localeCompare(b.leave_date));
+  const r = g[0], last = g[g.length - 1];
+  const key = [r.user_id, r.requested_at, r.leave_type].join("|");
+  const flagged = g.filter(x => x._restrictionFlag).length;
+  const blocked = g.some(x => x._blocked);
+  const allOk = g.every(x => x._bulkOk);
+  const card = document.createElement("div");
+  card.className = "ap-card ap-group" + (flagged ? " flag" : "");
+  card.dataset.user = r.user_id; card.dataset.key = key; card.tabIndex = 0;
+  card.innerHTML = `
+    <div class="ap-row"><input type="checkbox" class="ap-sel" data-ids="${g.map(x => x.id).join(",")}" aria-label="Select ${escapeHtml(nameFor(r.user_id))}" ${allOk ? "" : "disabled"}>
+      <div class="ap-main"><div class="ap-name">${escapeHtml(nameFor(r.user_id))}</div>
+        <div class="ap-sub">${dayLabel(r.leave_date)} &ndash; ${dayLabel(last.leave_date)} ${new Date(last.leave_date + "T12:00:00Z").getUTCFullYear()} &middot; ${g.length} days &middot; ${LEAVE_TYPE_LABEL[r.leave_type]}</div></div>
+      <span class="badge study" title="Order applied for">${ordinalLabel(index + 1)}</span></div>
+    <div class="ap-tags"><span class="badge pending">Multiple dates</span>
+      ${g.some(x => x._stacked) ? `<span class="badge pending">Additional request</span>` : ""}
+      ${r.requested_by && r.requested_by !== r.user_id ? `<span class="badge study">Allocated</span>` : ""}</div>
+    ${flagged ? `<div class="ap-warn">&#9888; ${flagged} of ${g.length} days flagged (restricted / at capacity)</div>` : ""}
+    <div class="ap-by">Requested ${fmtDateTime(r.requested_at)} by ${escapeHtml(nameFor(r.requested_by))}</div>
+    <div class="ap-act">${blocked ? '<span class="small">Awaiting another approver</span>' : `<button class="primary" data-g="approve">Approve all</button><button class="danger" data-g="reject">Reject all</button>`}
+      <button class="secondary" data-g="open">View days</button></div>`;
+  return card;
+}
+let OPEN_GRP = null;
+document.addEventListener("click", (e) => {
+  const c = e.target.closest(".ap-group"); if (!c || e.target.closest(".ap-sel")) return;
+  const btn = e.target.closest("button[data-g]");
+  const act = btn ? btn.dataset.g : "open";
+  if (act === "approve") groupApprove(c.dataset.key); else if (act === "reject") groupReject(c.dataset.key); else openGroup(c.dataset.key);
+});
+document.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.classList && e.target.classList.contains("ap-group")) openGroup(e.target.dataset.key); if (e.key === "Escape") closeGroup(); });
+function openGroup(key) { OPEN_GRP = key; renderGroup(); }
+function closeGroup() { OPEN_GRP = null; document.getElementById("grpOverlay").style.display = "none"; }
+function renderGroup() {
+  const ov = document.getElementById("grpOverlay");
+  if (!OPEN_GRP) { ov.style.display = "none"; return; }
+  const g = groupMembers(OPEN_GRP);
+  if (!g.length) { closeGroup(); return; }
+  document.getElementById("grpTitle").textContent = `${nameFor(g[0].user_id)} — ${g.length} day${g.length === 1 ? "" : "s"} pending`;
+  document.getElementById("grpBody").innerHTML = g.map(r => `<div class="grp-day${r._restrictionFlag ? " flag" : ""}">
+      <div class="grp-d"><strong>${escapeHtml(fmtDate(r.leave_date))}</strong><div class="small">${escapeHtml(LEAVE_TYPE_LABEL[r.leave_type])}${r.leave_type === "toil_part_day" && r.toil_ranges && r.toil_ranges.length ? " (" + escapeHtml(formatToilRanges(r.toil_ranges)) + ")" : ""}${r._restrictionFlag ? ` &middot; <span style="color:#b45309;font-weight:700;">&#9888; ${escapeHtml(restrictionLabel(r._restrictionFlag))}</span>` : ""}</div></div>
+      <div class="ap-act" style="margin:0;">${r._blocked ? '<span class="small">Awaiting another approver</span>' : `<button class="primary" onclick="approve('${r.id}')">Approve</button><button class="danger" onclick="reject('${r.id}')">Reject</button>
+        ${r.leave_type === "full_day" ? `<button class="secondary" onclick="doSplitLeave('${r.id}')">Split: AL + TOIL</button>` : ""}
+        ${r.leave_type !== "full_day_split" && !isPharmacyAdmin(PROFILE) ? `<button class="secondary" onclick="doChangeType('${r.id}')">Change type / times</button>` : ""}`}</div></div>`).join("");
+  ov.style.display = "flex";
+}
+async function groupApprove(key) {
+  const g = groupMembers(key); if (!g.length) return;
+  const flagged = g.filter(x => x._restrictionFlag).length;
+  const note = await uiPrompt(`Approve all ${g.length} days for ${nameFor(g[0].user_id)}?${flagged ? `\n\n${flagged} of these days are flagged (restricted / at capacity) — check rota capacity first.` : ""}${g[0].leave_type === "toil_part_day" ? "\n\nThe requested TOIL times will be confirmed as agreed." : ""}\n\nOptional note — only other approvers can see it:`,
+    "", { type: "textarea", title: "Approve all days", okLabel: "Approve " + g.length });
+  if (note === null) return;
+  const msg = document.getElementById("msg"); let bad = 0;
+  for (const r of g) {
+    const { error } = await sb.rpc("approve_leave", { p_leave_id: r.id, p_note: r.leave_type === "toil_part_day" ? formatToilRanges(r.toil_ranges) : null, p_approver_note: note.trim() || null });
+    if (error) { bad++; showMsg(msg, error.message, "error"); }
+  }
+  await load(); if (!bad) showMsg(msg, `${g.length} days approved.`, "ok");
+}
+async function groupReject(key) {
+  const g = groupMembers(key); if (!g.length) return;
+  const reason = await uiPrompt(`Reason for rejecting all ${g.length} days for ${nameFor(g[0].user_id)}:`, "", { required: true, title: "Reject all days" });
+  if (reason === null) return;
+  const msg = document.getElementById("msg"); let bad = 0;
+  for (const r of g) {
+    const { error } = await sb.rpc("reject_leave", { p_leave_id: r.id, p_reason: reason });
+    if (error) { bad++; showMsg(msg, error.message, "error"); }
+  }
+  await load(); if (!bad) showMsg(msg, `${g.length} days rejected.`, "ok");
+}
+
+async function bulkApprove() {
+  const ids = selIds();
+  if (!ids.length) return;
+  const note = await uiPrompt(`Approve ${ids.length} request${ids.length === 1 ? "" : "s"}? Days flagged as restricted, and part-day TOIL, can't be bulk approved.\n\nOptional note — only other approvers can see it:`,
+    "", { type: "textarea", title: "Approve selected", okLabel: "Approve " + ids.length });
+  if (note === null) return;
+  const msg = document.getElementById("msg");
+  let failed = 0;
+  for (const id of ids) {
+    const { error } = await sb.rpc("approve_leave", { p_leave_id: id, p_note: null, p_approver_note: note.trim() || null });
+    if (error) { failed++; showMsg(msg, error.message, "error"); }
+  }
+  await load();
+  if (!failed) showMsg(msg, `${ids.length} request${ids.length === 1 ? "" : "s"} approved.`, "ok");
+}
+
+async function approve(id) {
+  const msg = document.getElementById("msg");
+  const r = PENDING.find(x => x.id === id);
+  if (!r) return;
+  try {
+    // Count everyone (any leave type) with a live pending/approved
+    // request on this date at the same site(s) this request applies
+    // to, so the capacity warning reflects the actual rota impact.
+    const { data: sameDay, error: countErr } = await sb
+      .from("leave_requests")
+      .select("user_id, snapshot_primary_site, snapshot_cross_site")
+      .eq("leave_date", r.leave_date)
+      .eq("deleted", false)
+      .in("status", ["pending", "approved"]);
+    if (countErr) throw countErr;
+
+    const sharesSite = (a, b) =>
+      a.snapshot_cross_site || b.snapshot_cross_site || a.snapshot_primary_site === b.snapshot_primary_site;
+    const offCount = new Set(
+      (sameDay || []).filter(row => sharesSite(row, r)).map(row => row.user_id)
+    ).size;
+
+    const restrictionNote = r._restrictionFlag
+      ? `This day is flagged: ${restrictionLabel(r._restrictionFlag)}. `
+      : "";
+
+    // One dialog: the capacity check plus an optional note for other approvers.
+    const approverNote = await uiPrompt(
+      `${restrictionNote}There are ${offCount} pharmacists off on this day, please check rota capacity before approving leave.\n\nOptional note — only other approvers can see it:`,
+      "", { type: "textarea", title: "Approve leave", okLabel: "Approve" }
+    );
+    if (approverNote === null) return; // cancelled
+
+    let toilNote = null;
+    if (r.leave_type === "toil_part_day") {
+      const ranges = formatToilRanges(r.toil_ranges);
+      toilNote = await uiPrompt(
+        `Confirm the agreed TOIL times${ranges ? ` (requested: ${ranges})` : ""}:`,
+        ranges, { required: true, title: "Approve TOIL" }
+      );
+      if (toilNote === null) return; // cancelled
+    }
+
+    const { error } = await sb.rpc("approve_leave", { p_leave_id: id, p_note: toilNote, p_approver_note: approverNote.trim() || null });
+    if (error) throw error;
+    await load();
+  } catch (err) { showMsg(msg, err.message, "error"); }
+}
+async function reject(id) {
+  const reason = await uiPrompt("Reason for rejecting this leave request:", "", { required: true, title: "Reject leave" });
+  if (reason === null) return;
+  const msg = document.getElementById("msg");
+  try {
+    const { error } = await sb.rpc("reject_leave", { p_leave_id: id, p_reason: reason });
+    if (error) throw error;
+    await load();
+  } catch (err) { showMsg(msg, err.message, "error"); }
+}
+
+function doChangeType(id) {
+  const r = PENDING.find(x => x.id === id); if (!r) return;
+  openLeaveTypeModal(r, { mode: isSuperuserPlus(PROFILE) ? "full" : "approver", who: nameFor(r.user_id), onDone: load });
+}
+
+/* ---------------- Split Full Day: Annual Leave + TOIL modal ---------------- */
+let SPLIT_AL_PICKER = null;
+let SPLIT_TOIL_PICKER = null;
+let SPLIT_LEAVE_ID = null;
+function doSplitLeave(id) {
+  const r = PENDING.find(x => x.id === id);
+  if (!r) return;
+  SPLIT_LEAVE_ID = id;
+  document.getElementById("splitLeaveMsg").innerHTML = "";
+  document.getElementById("splitLeaveNote").value = "";
+  SPLIT_AL_PICKER = createTimeRangePicker(document.getElementById("splitAlPicker"), []);
+  SPLIT_TOIL_PICKER = createTimeRangePicker(document.getElementById("splitToilPicker"), []);
+  document.getElementById("splitLeaveOverlay").style.display = "flex";
+}
+function closeSplitLeaveModal() { document.getElementById("splitLeaveOverlay").style.display = "none"; }
+
+async function saveSplitLeave() {
+  const msg = document.getElementById("splitLeaveMsg");
+  const btn = document.getElementById("splitLeaveSaveBtn");
+  const alRanges = SPLIT_AL_PICKER ? SPLIT_AL_PICKER.getRanges() : [];
+  const toilRanges = SPLIT_TOIL_PICKER ? SPLIT_TOIL_PICKER.getRanges() : [];
+  if (!alRanges.length) { showMsg(msg, "Please mark at least one annual leave time range.", "error"); return; }
+  if (!toilRanges.length) { showMsg(msg, "Please mark at least one TOIL time range.", "error"); return; }
+  const note = document.getElementById("splitLeaveNote").value.trim();
+  if (!note) { showMsg(msg, "A note explaining the split is required.", "error"); return; }
+
+  btn.disabled = true; btn.textContent = "Saving…";
+  try {
+    const { error } = await sb.rpc("split_leave_with_toil", {
+      p_leave_id: SPLIT_LEAVE_ID, p_annual_leave_ranges: alRanges, p_toil_ranges: toilRanges, p_note: note,
+    });
+    if (error) throw error;
+    closeSplitLeaveModal();
+    await load();
+  } catch (err) {
+    showMsg(msg, err.message, "error");
+  } finally {
+    btn.disabled = false; btn.textContent = "Approve split";
+  }
+}
+</script>
+</body>
+</html>

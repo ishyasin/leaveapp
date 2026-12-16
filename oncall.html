@@ -1,0 +1,2102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self' https://*.supabase.co; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none';">
+<title>On-Call — Pharmacy Portal</title>
+<script>
+// Applies the last-known colour theme/mode (cached by applyTheme()/
+// applyColorMode() in shared.js) before first paint, so a user who
+// picked Dark or Inverted doesn't see a flash of the light page while
+// their profile loads. The profile itself (fetched in requireAuth())
+// remains the source of truth and corrects this on every page load.
+(function(){try{var m=localStorage.getItem('lm_color_mode'),t=localStorage.getItem('lm_theme');if(m)document.documentElement.setAttribute('data-color-mode',m);if(t)document.documentElement.setAttribute('data-theme',t);}catch(e){}})();
+</script>
+<link rel="stylesheet" href="shared.css?v=202611132100">
+<script src="vendor/supabase-js-2.45.4.min.js"></script>
+<style>
+  .oncall-weekgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(255px,1fr));gap:14px;margin-top:14px;}
+  @media (max-width:420px){.oncall-weekgrid{grid-template-columns:1fr;}}
+  .week-block{border:1px solid var(--border);border-radius:8px;overflow:hidden;background:var(--surface);}
+  .week-block h4{background:var(--navy);color:#fff;margin:0;padding:6px 10px;font-size:12.5px;display:flex;justify-content:space-between;}
+  .week-block table{width:100%;font-size:11.5px;border-collapse:collapse;}
+  .week-block th{background:var(--surface-alt);color:var(--text-muted);font-weight:600;padding:4px 5px;text-align:left;border-bottom:1px solid var(--border);}
+  .week-block td{padding:3px 5px;border-bottom:1px solid var(--border);vertical-align:middle;}
+  /* Fixed pastel fills with dark text in every colour mode, so the rota reads the same for everyone. */
+  .week-block tr td{color:#1f2430;}
+  .week-block tr.grp-a td{background:#f8d4e1;}   /* Sun-Tue: light pink */
+  .week-block tr.grp-b td{background:#cdeccf;}   /* Wed-Sat: light green */
+  .week-block td.na{color:#6b7280;}
+  .week-block h4{padding:4px 8px;font-size:11.5px;}
+  .week-block th,.week-block td{padding:2px 4px;}
+  .week-block tr.outside td{background:var(--surface-alt);}
+  .week-block{break-inside:avoid;}
+
+  /* Large week view: 4 weeks as week strips, full screen */
+  .bv{position:fixed;inset:0;z-index:80;background:var(--bg,var(--surface));display:flex;flex-direction:column;padding:12px max(14px,env(safe-area-inset-right,0px)) 12px max(14px,env(safe-area-inset-left,0px));gap:8px;}
+  .bv[hidden]{display:none;}
+  .bv-top{display:flex;align-items:center;gap:10px;flex-wrap:wrap;}
+  .bv-top h2{margin:0;font-size:clamp(18px,2.2vw,26px);color:var(--heading-color);}
+  .bv-top .sub{color:var(--text-muted);font-weight:600;font-size:14px;}
+  .bv-top .spacer{flex:1;}
+  .bv-top button{width:auto;margin:0;}
+  .bv-banner{display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:#fff4d6;color:#3d2e00;border:1px solid #e7a800;border-radius:10px;padding:6px 12px;font-weight:600;font-size:14px;}
+  .bv-banner button{width:auto;margin:0;padding:3px 12px;}
+  .bv-body{flex:1;min-height:0;display:grid;grid-template-rows:repeat(4,minmax(0,1fr));gap:8px;overflow:auto;}
+  .bv-wk{display:grid;grid-template-rows:auto minmax(0,1fr);min-height:150px;min-width:760px;}
+  .bv-wk h3{margin:0 0 3px;font-size:13px;color:var(--text-muted);display:flex;justify-content:space-between;}
+  .bv-wk.cur h3{color:var(--teal);}
+  .bv-days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;min-height:0;}
+  .bv-day{border:1px solid var(--border);border-radius:11px;overflow:hidden;background:var(--surface);display:flex;flex-direction:column;min-width:0;color:#1f2430;}
+  .bv-day .hd{padding:4px 9px;display:flex;justify-content:space-between;align-items:center;gap:6px;font-weight:800;font-size:clamp(12px,1.1vw,16px);}
+  .bv-day .hd em{font-style:normal;font-weight:700;}
+  .bv-day .bd{flex:1;padding:6px 9px;display:flex;flex-direction:column;justify-content:space-evenly;gap:4px;background:var(--surface);color:var(--text);}
+  .bv-day .lab{font-size:11px;font-weight:700;color:var(--text-muted);}
+  .bv-day.out{opacity:.35;background:var(--surface-alt);}
+  .bv-day.past .bd{opacity:.55;}
+  .bv-day.today{outline:4px solid var(--teal);outline-offset:-2px;}
+  .bv-tag{background:var(--teal);color:#fff;border-radius:999px;padding:0 8px;font-size:11px;font-weight:800;}
+  .bv-pill{display:inline-flex;align-items:center;gap:5px;border-radius:999px;padding:3px 12px;font-weight:800;font-size:clamp(13px,1.3vw,19px);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .bv-pill.swapped{outline:2px dashed #b45309;outline-offset:2px;}
+  .bv-need{border:1px dashed #b91c1c;color:#b91c1c;border-radius:999px;padding:2px 10px;font-weight:700;font-size:13px;display:inline-block;}
+  .bv-na{color:var(--text-muted);}
+  .bv-foot{font-size:12px;color:var(--text-muted);}
+  @media print{
+    @page{size:A3 landscape;margin:8mm;}
+    .topbar,#subnav,#oncallTabs,.oncall-controls,#buildRotaCard,#editModeHint{display:none !important;}
+    body{background:#fff;}
+    .card{border:none;box-shadow:none;padding:0;}
+    .oncall-weekgrid{grid-template-columns:repeat(6,1fr);gap:6px;}
+    .week-block h4,.week-block tr td{-webkit-print-color-adjust:exact;print-color-adjust:exact;}
+    .week-block{font-size:9px;}
+  }
+  /* Fixed-size tiles and rows: nothing (notes, flags, long names) may change a tile's size, so colour always runs to the borders. */
+  .oncall-weekgrid{grid-template-columns:repeat(auto-fill,280px);justify-content:start;}
+  @media (max-width:420px){.oncall-weekgrid{grid-template-columns:280px;justify-content:center;}}
+  .week-block{width:100%;box-sizing:border-box;}
+  /* On-call rota layout: 4 weeks per row; an incomplete (partial) week sits on its own row. */
+  #rotaGrid.oncall-weekgrid{display:flex;flex-direction:column;align-items:stretch;gap:14px;}
+  .week-block table{font-size:12.5px;}
+  .week-block th,.week-block td{height:30px;}
+  .week-block h4{height:30px;font-size:13px;}
+  .oncall-weekrow{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;width:100%;max-width:100%;}
+  @media (max-width:1100px){.oncall-weekrow{grid-template-columns:repeat(2,minmax(0,1fr));}}
+  @media (max-width:560px){.oncall-weekrow{grid-template-columns:minmax(0,1fr);}}
+  @media print{#rotaGrid.oncall-weekgrid{gap:6px;}.oncall-weekrow{grid-template-columns:repeat(4,1fr);gap:6px;width:100%;}}
+
+  .week-block h4{height:26px;box-sizing:border-box;align-items:center;white-space:nowrap;}
+  .week-block table{table-layout:fixed;width:100%;}
+  .week-block th,.week-block td{height:26px;box-sizing:border-box;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;padding:0 4px;}
+  .week-block th{height:24px;}
+  .week-block .person-chip{max-width:100%;overflow:hidden;text-overflow:ellipsis;vertical-align:middle;}
+  .note-dot{color:inherit;font-weight:800;cursor:pointer;padding:0 3px;font-size:13px;}
+  .filter-summary{font-size:13px;margin:6px 0;}
+  .person-chip.mine{background:rgba(255,255,255,.55);border-radius:6px;box-shadow:0 0 0 1px rgba(0,0,0,.35);}
+  @media print{.oncall-weekgrid{grid-template-columns:repeat(6,1fr);gap:6px;}.week-block{width:auto;}}
+  .swap-star{color:#b91c1c;font-weight:800;cursor:pointer;margin-left:1px;padding:0 3px;font-size:13px;line-height:1;}
+  .person-chip.swap-pending{outline:2px dashed #b45309;outline-offset:1px;border-radius:6px;background-image:repeating-linear-gradient(135deg,rgba(255,255,255,.55) 0 4px,transparent 4px 8px);}
+  .swap-flag{display:inline-block;margin-left:2px;padding:0 3px;border-radius:8px;background:#b45309;color:#fff;font-size:10.5px;font-weight:700;line-height:15px;vertical-align:middle;cursor:help;white-space:nowrap;}
+  .swap-flag.review{background:#6d28d9;}
+  .person-chip.sel{outline:2px solid #1d4ed8;background:rgba(29,78,216,.22);border-radius:6px;}
+  .selbar{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:50;background:var(--surface);border:2px solid #1d4ed8;border-radius:12px;box-shadow:0 8px 28px rgba(0,0,0,.28);padding:10px 14px;display:none;gap:10px;align-items:center;flex-wrap:wrap;max-width:94vw;}
+  .selbar select,.selbar input{width:auto;min-width:150px;margin:0;}
+  /* Audit trail feed */
+  .aud-chips{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0 14px;}
+  .aud-chip{border:1px solid var(--border);background:var(--surface);color:inherit;border-radius:999px;padding:6px 14px;font-size:13px;font-weight:600;cursor:pointer;width:auto;margin:0;}
+  .aud-chip.on{background:var(--teal);border-color:var(--teal);color:#fff;}
+  .aud-chip.aud-refresh{margin-left:auto;}
+  .aud-day{font-size:12px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;opacity:.65;margin:18px 0 8px;}
+  .aud-item{display:flex;gap:12px;border:1px solid var(--border);border-left:5px solid var(--ac,#64748b);border-radius:10px;padding:10px 12px;margin-bottom:8px;background:var(--surface);}
+  .aud-item.swap{--ac:#7c3aed;}.aud-item.alloc{--ac:#0d9488;}.aud-item.setup{--ac:#64748b;}
+  .aud-item.bad{--ac:#b91c1c;}.aud-item.good{--ac:#15803d;}.aud-item.wait{--ac:#b45309;}
+  .aud-ico{flex:0 0 32px;height:32px;border-radius:50%;background:var(--ac);color:#fff;display:flex;align-items:center;justify-content:center;font-size:16px;font-weight:700;}
+  .aud-body{flex:1;min-width:0;}
+  .aud-top{display:flex;gap:8px;align-items:center;flex-wrap:wrap;}
+  .aud-title{font-weight:800;font-size:14px;}
+  .aud-badge{font-size:11px;font-weight:700;padding:1px 8px;border-radius:999px;background:var(--ac);color:#fff;}
+  .aud-time{margin-left:auto;font-size:12px;opacity:.7;white-space:nowrap;}
+  .aud-swap{display:flex;align-items:stretch;gap:10px;flex-wrap:wrap;margin:8px 0 4px;}
+  .aud-side{flex:1 1 200px;border:1px solid var(--border);border-radius:8px;padding:7px 10px;background:rgba(124,58,237,.06);}
+  .aud-side b{display:block;font-size:13px;}
+  .aud-side span{font-size:12.5px;opacity:.85;}
+  .aud-side em{display:block;font-style:normal;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;opacity:.6;margin-bottom:2px;}
+  .aud-arrow{align-self:center;font-size:20px;font-weight:800;color:var(--ac);}
+  .aud-reason{font-size:13px;margin-top:4px;}
+  .aud-by{font-size:12px;opacity:.7;margin-top:4px;}
+  @media (max-width:560px){.aud-arrow{transform:rotate(90deg);width:100%;text-align:center;}.aud-time{margin-left:0;width:100%;}}
+
+  @media print{.selbar{display:none !important;}}
+  .legend-sw{display:inline-flex;align-items:center;gap:6px;font-size:12px;margin-right:14px;}
+  .legend-sw i{width:14px;height:14px;border-radius:3px;border:1px solid rgba(0,0,0,.25);display:inline-block;}
+  .week-block tr.today-row td{box-shadow:inset 0 0 0 2px var(--teal);}
+  .daycell{white-space:nowrap;font-size:11.5px;font-weight:600;}
+  .datecell{white-space:nowrap;font-size:11.5px;}
+  .person-chip{display:inline-block;padding:1px 4px;font-weight:700;font-size:11.5px;max-width:100%;color:#1f2430;}
+  .person-chip.empty{background:transparent;color:#4b5563;border:1px dashed rgba(0,0,0,.3);border-radius:10px;font-weight:400;padding:1px 7px;}
+  .person-chip.clickable{cursor:pointer;}
+  .person-chip.clickable:hover{text-decoration:underline;}
+  .person-chip.picked{box-shadow:0 0 0 2px #ffb800;}
+  .note-line{display:block;margin-top:2px;font-size:10px;color:#374151;font-style:italic;}
+  .oncall-controls{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:6px;}
+  .oncall-controls .spacer{flex:1;}
+  .legend-chip{display:inline-flex;align-items:center;gap:5px;font-size:12px;margin-right:12px;}
+  .legend-chip i{width:12px;height:12px;border-radius:50%;display:inline-block;}
+  .inbox-tabs{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0;}
+  .inbox-tab{font-weight:600;font-size:13.5px;border:1px solid var(--border);background:var(--surface-alt);color:var(--text);border-radius:999px;padding:7px 14px;cursor:pointer;display:inline-flex;gap:8px;align-items:center;}
+  .inbox-tab[aria-selected="true"]{background:var(--navy);color:#fff;border-color:var(--navy);}
+  .inbox-tab .n{background:#c2185b;color:#fff;border-radius:999px;font-size:11.5px;min-width:19px;text-align:center;padding:0 6px;}
+  .inbox-list{display:flex;flex-direction:column;gap:12px;}
+  .sw-card{border:1px solid var(--border);border-radius:10px;padding:13px;display:flex;flex-direction:column;gap:10px;min-width:0;background:var(--surface);}
+  .sw-card.need{border-left:5px solid #c2185b;}
+  .sw-top{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center;}
+  .sw-who{font-weight:700;}
+  .sw-trade{display:grid;grid-template-columns:1fr auto 1fr;gap:10px;align-items:center;}
+  .sw-side{background:var(--surface-alt);border-radius:8px;padding:9px 10px;display:flex;flex-direction:column;gap:6px;min-width:0;}
+  .sw-side small{color:var(--text-muted);font-weight:600;}
+  .sw-shift{display:flex;gap:7px;align-items:center;flex-wrap:wrap;font-size:13.5px;}
+  .sw-tag{font-size:11.5px;border-radius:6px;padding:1px 7px;font-weight:600;background:#fadadf;color:#8a1030;}
+  .sw-tag.site{background:#d9efe0;color:#12603a;}
+  .sw-arrow{color:var(--text-muted);font-size:20px;text-align:center;}
+  .sw-empty{padding:20px;text-align:center;color:var(--text-muted);border:1px dashed var(--border);border-radius:10px;}
+  @media (max-width:560px){.sw-trade{grid-template-columns:1fr;}.sw-arrow{transform:rotate(90deg);}}
+  .swap-pick-list{max-height:220px;overflow-y:auto;border:1px solid var(--border);border-radius:8px;padding:8px;margin-top:6px;}
+  .swap-pick-list label{display:flex;align-items:center;gap:8px;font-weight:400;margin:0 0 6px;}
+  .swap-pick-list input[type="checkbox"]{width:auto;}
+  .bh-tag{display:inline-block;font-size:9px;font-weight:700;color:#7f1d1d;border:1px solid #7f1d1d;border-radius:4px;padding:0 3px;margin-left:4px;vertical-align:middle;}
+  .person-chip.warn{background:rgba(255,255,255,.6);color:#7f1d1d;border:1px dashed #7f1d1d;font-weight:700;}
+  .colour-rows{display:flex;flex-wrap:wrap;gap:8px 18px;}
+  .colour-row{display:flex;align-items:center;gap:8px;font-size:13px;}
+  .colour-row input[type=color]{width:42px;height:30px;padding:2px;cursor:pointer;margin:0;}
+  #buildPanel h3{font-size:15px;}
+  .status-pill{display:inline-block;font-size:11px;font-weight:700;border-radius:10px;padding:1px 8px;margin-left:6px;}
+  .status-pill.draft{background:#fff3bf;color:#7a5b00;}
+  .status-pill.done{background:#d3f9d8;color:#1b6b2c;}
+  .period-rows{margin-top:8px;}
+  .period-row{display:flex;align-items:center;gap:10px;padding:6px 0;border-bottom:1px solid var(--border);flex-wrap:wrap;}
+  .holiday-rows{margin-top:8px;max-height:200px;overflow-y:auto;}
+  .holiday-row{display:flex;align-items:center;gap:10px;padding:4px 0;border-bottom:1px solid var(--border);}
+  /* Edit lock */
+  .lockbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:10px 0 0;}
+  .lockpill{display:inline-flex;align-items:center;gap:6px;border-radius:999px;padding:3px 12px;font-size:12.5px;font-weight:700;border:1px solid var(--border);background:var(--surface-alt);color:var(--text-muted);}
+  .lockpill.open{background:#e6f6ea;border-color:#86c99a;color:#17653a;}
+  .week-block td.merged{text-align:center;font-weight:800;font-size:14px;}
+  .week-block td,.week-block th{border-bottom:2px solid #fff !important;border-right:2px solid #fff;}
+  .week-block td:last-child,.week-block th:last-child{border-right:0;}
+  .week-block td.os-cell{background:var(--surface) !important;color:#1f2430;text-align:center;}
+  .week-block td.os-cell.filled{font-weight:700;}
+  .os-name{font-weight:700;font-size:12.5px;}
+  .os-pill{display:inline-block;max-width:92%;overflow:hidden;text-overflow:ellipsis;vertical-align:middle;border-radius:6px;padding:1px 10px;font-weight:700;font-size:12px;line-height:20px;}
+  .week-block td.merged .mname{display:block;overflow:hidden;text-overflow:ellipsis;}
+  .week-block td.merged.clickable{cursor:pointer;}
+  @media print{.lockbar{display:none !important;}}
+  .xl-drop{display:flex;flex-direction:column;gap:4px;align-items:center;justify-content:center;text-align:center;padding:26px 14px;border:2px dashed var(--border);border-radius:10px;background:var(--surface-subtle);cursor:pointer;margin-bottom:6px;}
+  .xl-drop:hover,.xl-drop:focus-visible,.xl-drop.over{border-color:var(--teal);background:var(--surface-alt);outline:none;}
+</style>
+</head>
+<body>
+<div class="topbar" id="topbar"></div>
+<div class="wrap">
+
+  <div class="tabs" id="oncallTabs">
+    <button class="active" id="tabBtn-rota" onclick="showOncallTab('rota')">Rota</button>
+    <button id="tabBtn-mydates" style="display:none;" onclick="showOncallTab('mydates')">My On-Call Dates</button>
+    <button id="tabBtn-swaps" style="display:none;" onclick="showOncallTab('swaps')">Swaps</button>
+    <button id="tabBtn-approvals" style="display:none;" onclick="showOncallTab('approvals')">Swap Approvals</button>
+    <button id="tabBtn-audit" onclick="showOncallTab('audit')">Audit Trail</button>
+  </div>
+
+  <!-- ROTA -->
+  <div id="tab-rota">
+    <div class="card">
+      <div class="oncall-controls">
+        <label style="margin:0;">Site</label>
+        <select id="siteSelect" style="width:200px;">
+          <option value="worthing">Worthing Hospital</option>
+          <option value="st_richards">St Richard's Hospital</option>
+        </select>
+        <label style="margin:0;">Rota period</label>
+        <select id="periodSelect" style="width:200px;"></select>
+        <span class="spacer"></span>
+        <label style="margin:0;">Show</label>
+        <select id="personFilter" style="width:210px;" onchange="onPersonFilter()"></select>
+        <button class="secondary" id="swapModeBtn" style="display:none;" onclick="toggleSwapMode()" title="Tap shifts to select them, without needing Ctrl/Cmd">Select shifts to swap</button>
+        <button class="secondary" id="bigViewBtn" onclick="openBigView()" title="Full-screen view of four weeks at a time">Week view</button>
+        <button class="secondary" onclick="window.print()">Print</button>
+      </div>
+      <div class="lockbar" id="lockBar" style="display:none;">
+        <span class="lockpill" id="lockPill">&#128274; Locked</span>
+        <button class="primary" id="unlockBtn" onclick="openUnlock()">Unlock to edit or build</button>
+        <button class="secondary" id="lockNowBtn" style="display:none;" onclick="lockNow()">Lock now</button>
+      </div>
+      <p class="small" id="swapHint" style="display:none;margin:8px 0 0;"><strong>Swapping a shift?</strong> Hold <strong>Ctrl</strong> (or <strong>Cmd</strong> on a Mac) and click one or more of <em>your own</em> shifts, then click one or more shifts belonging to <em>one</em> colleague, then press <strong>Request swap</strong>. You must include at least one of your own shifts. On a phone or tablet use <strong>Select shifts to swap</strong> instead.</p>
+      <h1 id="rotaTitle" style="margin:10px 0 2px;"></h1>
+      <p class="small" id="rotaSubtitle" style="margin:0 0 6px;"></p>
+      <div id="rotaLegend"></div>
+      <div id="filterSummary" class="filter-summary" style="display:none;"></div>
+      <div id="rotaMsg"></div>
+      <div id="rotaGrid" class="oncall-weekgrid"></div>
+    </div>
+
+    <div class="card" id="buildRotaCard" style="display:none;">
+      <button type="button" id="buildToggleBtn" onclick="toggleBuildPanel()" aria-expanded="false" aria-controls="buildPanel" style="display:flex;align-items:center;justify-content:space-between;width:100%;background:none;border:none;padding:0;cursor:pointer;text-align:left;">
+        <h2 style="margin:0;">+ Build rota</h2>
+        <span id="buildToggleIcon" style="font-size:14px;color:#667085;">&#9660;</span>
+      </button>
+      <div id="buildPanel" style="display:none;margin-top:12px;">
+
+        <h3 style="margin:0 0 4px;">1. Rota period</h3>
+        <p class="small" style="margin-top:0;">The rota is built inside a named period (usually a year). Pick it in the “Rota period” box above, or start a new one.</p>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+          <button type="button" class="secondary" id="periodNewBtn" onclick="openPeriodModal()">+ New period</button>
+          <button type="button" class="secondary" id="periodArchiveBtn" style="display:none;" onclick="toggleArchivePeriod()">Archive</button>
+        </div>
+
+        <h3 style="margin:16px 0 4px;">2. Pharmacist colours</h3>
+        <p class="small" style="margin-top:0;">Each pharmacist's shifts are shown in their own colour on the rota. Click a colour to change it.</p>
+        <div id="colourRows" class="colour-rows"></div>
+
+        <h3 style="margin:16px 0 4px;">3. Bank holidays</h3>
+        <p class="small" style="margin-top:0;">Mark which days are bank holidays for the on-call rota (separate from the leave calendar's). A bank holiday is shown in the colour you pick (light blue by default) and flags if its onsite shift is still unfilled.</p>
+        <div id="bhMsg"></div>
+        <form id="bhForm" style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;">
+          <div>
+            <label>Date</label>
+            <input type="date" id="bhDate" required>
+          </div>
+          <div style="flex:1;min-width:160px;">
+            <label>Label (optional)</label>
+            <input type="text" id="bhLabel" placeholder="e.g. Christmas Day">
+          </div>
+          <div>
+            <label>Colour</label>
+            <input type="color" id="bhColor" value="#bfe3f7" style="width:60px;height:38px;padding:2px;cursor:pointer;">
+          </div>
+          <button type="submit" class="secondary">Add</button>
+        </form>
+        <details style="margin-top:10px;">
+          <summary style="cursor:pointer;font-weight:600;">Add several bank holidays at once</summary>
+          <label for="bhBulk" style="margin-top:8px;">Dates (DD/MM/YYYY, one per line)</label>
+          <textarea id="bhBulk" rows="5" placeholder="01/01/2027&#10;26/03/2027&#10;29/03/2027" spellcheck="false" autocomplete="off"></textarea>
+          <div style="display:flex;gap:10px;align-items:center;margin-top:6px;flex-wrap:wrap;">
+            <button type="button" class="secondary" id="bhBulkBtn">Add these dates</button>
+            <span class="small">Then type each name in the list below. Dates already in the list are left as they are.</span>
+          </div>
+        </details>
+        <div class="holiday-rows" id="bhRows"></div>
+
+        <h3 style="margin:16px 0 4px;">4. Import from Excel</h3>
+        <p class="small" style="margin-top:0;">Drag your rota spreadsheet (.xlsx) onto the box. The file is read in your browser only. You will then be asked to pair each name in the spreadsheet with a pharmacist in the portal and confirm before anything is written.</p>
+        <div id="xlMsg"></div>
+        <div id="xlDrop" class="xl-drop" role="button" tabindex="0" aria-label="Drop an Excel rota here, or press Enter to choose a file">
+          <strong>Drop the Excel rota here</strong><span class="small">or click to choose a file (.xlsx)</span>
+        </div>
+        <input type="file" id="xlFile" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>
+
+        <h3 style="margin:16px 0 4px;">5. Quick build</h3>
+        <p class="small" style="margin-top:0;">Choose a pharmacist, then paste their dates in the format <strong>DD/MM/YYYY</strong> (one per line, or separated by spaces or commas). Their name goes into every one of those slots. On a Saturday, Sunday or bank holiday the Onsite slot is filled too. Repeat for each pharmacist, then fine-tune single days in the grid above.</p>
+        <div id="buildMsg"></div>
+        <form id="buildForm">
+          <label for="buildPerson">Pharmacist</label>
+          <select id="buildPerson"></select>
+          <label for="buildDates">Dates (DD/MM/YYYY)</label>
+          <textarea id="buildDates" rows="5" placeholder="04/01/2027&#10;05/01/2027&#10;06/01/2027" spellcheck="false" autocomplete="off"></textarea>
+          <div class="small" id="buildDatesCount" style="margin-top:2px;">0 dates recognised</div>
+          <label for="buildNote">Note (optional, shown on the rota and on hover)</label>
+          <input type="text" id="buildNote" maxlength="200" placeholder="e.g. First on call">
+          <div style="margin-top:12px;">
+            <button type="submit" class="primary" id="buildSubmitBtn">Fill dates</button>
+          </div>
+        </form>
+
+        <h3 style="margin:18px 0 4px;">6. Complete rota</h3>
+        <p class="small" style="margin-top:0;" id="completeHint"></p>
+        <button type="button" class="primary" id="completeBtn" onclick="completeRota()">Complete rota</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MY ON-CALL DATES -->
+  <div id="tab-mydates" style="display:none;">
+    <div class="card">
+      <h2>My on-call dates</h2>
+      <p class="small">Every shift assigned to you, upcoming first.</p>
+      <div id="myDatesMsg"></div>
+      <table>
+        <thead><tr><th>Date</th><th>Site</th><th>Duty</th><th>Note</th></tr></thead>
+        <tbody id="myDatesRows"></tbody>
+      </table>
+      <p id="myDatesEmpty" class="small" style="display:none;">No on-call shifts on record for you yet.</p>
+    </div>
+  </div>
+
+  <!-- SWAPS -->
+  <div id="tab-swaps" style="display:none;">
+    <div class="card">
+      <h2>Swap inbox</h2>
+      <div id="mySwapsMsg"></div>
+      <div class="inbox-tabs" role="tablist" id="inboxTabs"></div>
+      <div class="inbox-list" id="mySwapsList" role="tabpanel"></div>
+    </div>
+    <div class="card">
+      <h2>Request a swap</h2>
+      <p class="small">Offer any of your own upcoming shifts, and optionally ask for some of theirs in return — it doesn't need to be an even trade. Both of you need to agree before anything changes, and depending on this site's settings a Lead Pharmacist/Clinical Team Lead may need to approve it too.</p>
+      <div id="swapReqMsg"></div>
+      <form id="swapReqForm">
+        <label>Swap with</label>
+        <select id="swapCounterparty"></select>
+        <label>Your shifts to offer (optional)</label>
+        <div class="swap-pick-list" id="swapGiveList"></div>
+        <label>Their shifts you'd like (optional)</label>
+        <div class="swap-pick-list" id="swapTakeList"></div>
+        <label>Note (optional)</label>
+        <input type="text" id="swapNote" placeholder="e.g. clashes with a family thing">
+        <div style="margin-top:14px;">
+          <button type="submit" class="primary" id="swapReqBtn">Send swap request</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- SWAP APPROVALS (Lead Pharmacist+) -->
+  <div id="tab-approvals" style="display:none;">
+    <div class="card">
+      <h2>Swaps awaiting approval</h2>
+      <p class="small">Both people have already agreed to these — this site just requires sign-off before they take effect.</p>
+      <div id="approvalsMsg"></div>
+      <table>
+        <thead><tr><th>Site</th><th>From</th><th>To</th><th>Offered</th><th>Requested</th><th>Note</th><th></th></tr></thead>
+        <tbody id="approvalsRows"></tbody>
+      </table>
+      <p id="approvalsEmpty" class="small" style="display:none;">Nothing waiting on you right now.</p>
+    </div>
+  </div>
+
+<!-- AUDIT TRAIL (everyone with access) -->
+  <div id="tab-audit" style="display:none;">
+    <div class="card">
+      <h2>On-call audit trail</h2>
+      <p class="small">Every change to the on-call rota — allocations, manual swaps, swap requests and approvals, bank holidays and rota periods — newest first. Visible to everyone with access to the rota.</p>
+      <input type="hidden" id="auditFilter" value="">
+      <div class="aud-chips" id="auditChips">
+        <button type="button" class="aud-chip on" data-f="">All activity</button>
+        <button type="button" class="aud-chip" data-f="swap">&#8644; Swaps</button>
+        <button type="button" class="aud-chip" data-f="alloc">Allocations</button>
+        <button type="button" class="aud-chip" data-f="setup">Setup &amp; settings</button>
+        <button type="button" class="aud-chip" data-f="table">Swaps by pharmacist</button>
+        <button type="button" class="aud-chip aud-refresh" onclick="loadAudit(true)">&#8635; Refresh</button>
+        <button type="button" class="aud-chip" id="clearOncallAuditBtn" style="display:none;color:#b91c1c;" onclick="clearOncallAudit()">Clear on-call audit trail for system reset</button>
+        <button type="button" class="aud-chip" id="clearOncallSwapBtn" style="display:none;color:#b91c1c;" onclick="clearOncallSwapLog()">Clear on-call swap log for system reset</button>
+      </div>
+      <div id="auditMsg"></div>
+      <div id="auditSwaps" style="display:none;"></div>
+      <div id="auditRows" class="aud-feed"></div>
+      <p id="auditEmpty" class="small" style="display:none;">Nothing recorded yet.</p>
+      <div style="text-align:center;margin-top:10px;"><button class="secondary" id="auditMoreBtn" style="display:none;" onclick="loadAudit(false)">Load older entries</button></div>
+    </div>
+  </div>
+
+</div>
+
+<!-- Multi-select action bar (Ctrl/Cmd-click on cells) -->
+<div class="selbar" id="selBar">
+  <strong id="selCount">0 selected</strong>
+  <select id="selPerson" aria-label="Person"></select>
+  <input type="text" id="selNote" placeholder="Reason (optional)" maxlength="200">
+  <button class="primary" id="selApplyBtn" onclick="applySelection()">Assign</button>
+  <button class="primary" id="selSwapBtn" style="display:none;" onclick="requestSwapFromSelection()">Request swap</button>
+  <button class="secondary" onclick="clearSelection()">Cancel</button>
+</div>
+
+<!-- Assign / clear / annotate a single cell -->
+<div class="overlay" id="unlockOverlay" style="display:none;">
+  <div class="modal">
+    <h3>Unlock on-call editing</h3>
+    <p class="small">Enter your own password. Editing locks again after 10 minutes without activity.</p>
+    <div id="unlockMsg"></div>
+    <form id="unlockForm" autocomplete="off">
+      <label for="unlockPw">Your password</label>
+      <input type="password" id="unlockPw" autocomplete="current-password" required>
+      <div class="modal-actions">
+        <button type="button" class="secondary" onclick="closeUnlock()">Cancel</button>
+        <button type="submit" class="primary" id="unlockGo">Unlock</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="overlay" id="cellOverlay" style="display:none;">
+  <div class="modal">
+    <h3 id="cellModalTitle">Assign shift</h3>
+    <p class="small" id="cellModalSub"></p>
+    <div id="cellMsg"></div>
+    <form id="cellForm">
+      <label>Person</label>
+      <select id="cellPerson"></select>
+      <label>Reason / note (optional — shown on the rota and in the swap details)</label>
+      <input type="text" id="cellNote" placeholder="Optional" maxlength="200">
+      <div class="modal-actions">
+        <button type="button" class="danger" id="cellClearBtn" onclick="clearCell()">Clear</button>
+        <button type="button" class="secondary" onclick="closeCellModal()">Cancel</button>
+        <button type="submit" class="primary" id="cellSaveBtn">Save</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- New rota period -->
+<div class="overlay" id="periodOverlay" style="display:none;">
+  <div class="modal">
+    <h3>New rota period</h3>
+    <p class="small">A named date range to build the rota within — typically a calendar year, e.g. "2027" running 1 Jan to 31 Dec. Archive it once it's done and start a new one for the next year; archiving blocks further edits to anything inside it without deleting anything.</p>
+    <div id="periodMsg"></div>
+    <form id="periodForm">
+      <label>Name (must include the year)</label>
+      <input type="text" id="periodLabel" placeholder="e.g. 2027" required maxlength="40">
+      <label>From</label>
+      <input type="date" id="periodStart" required>
+      <label>To</label>
+      <input type="date" id="periodEnd" required>
+      <p class="small" id="periodDays" style="margin:4px 0 0;"></p>
+      <div class="modal-actions">
+        <button type="button" class="secondary" onclick="closePeriodModal()">Cancel</button>
+        <button type="submit" class="primary" id="periodSaveBtn">Create</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Respond to a swap (accept/decline) -->
+<div class="overlay" id="respondOverlay" style="display:none;">
+  <div class="modal">
+    <h3 id="respondTitle">Respond to swap</h3>
+    <p class="small" id="respondSub"></p>
+    <div id="respondMsg"></div>
+    <form id="respondForm">
+      <label>Note (optional)</label>
+      <input type="text" id="respondNote">
+      <div class="modal-actions">
+        <button type="button" class="secondary" onclick="closeRespondModal()">Cancel</button>
+        <button type="submit" class="primary" id="respondSaveBtn">Confirm</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script src="shared.js?v=202612021800"></script>
+<script src="oncall-swaps.js"></script>
+<script src="vendor/xlsx-reader.js"></script>
+<script src="oncall-import.js"></script>
+<script>
+let PROFILE = null;
+let PROFILES = [];
+let ASSIGNMENTS = [];
+let RANGE_START = null;      // Date — Sunday of the first displayed week
+let RANGE_FIRST = null, RANGE_LAST = null;  // first/last real day of the year/period shown
+let WEEKS_SHOWN = 53;
+let SELECTED_SITE = "worthing";
+let MY_SWAPS = [];
+let APPROVAL_QUEUE = [];
+let BANK_HOLIDAYS = [];      // ["YYYY-MM-DD", ...]
+let ROTA_PERIODS = [];
+let SELECTED_PERIOD = null;  // the chosen oncall_rota_periods row, or null for free browsing
+
+const DUTY_LABEL = { on_call: "Overnight", onsite: "Onsite" };
+const DEFAULT_BH_COLOR = "#bfe3f7";
+// Sunday-first, matching JS's own Date.getDay() (0=Sun..6=Sat) — the
+// usual pattern is one pharmacist covering Sun-Tue and a second
+// covering Wed-Sat within the same week block.
+const MONTH_SHORT = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+const WEEKDAY_NAMES = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
+const DEFAULT_ONCALL_COLORS = ["#a5d8ff","#b2f2bb","#ffec99","#ffc9c9","#d0bfff","#99e9f2","#ffd8a8","#fcc2d7"];
+
+/* ---------------- edit lock (enforced by the database; this is the matching UI) ---------------- */
+let EDIT_UNTIL = 0, LOCK_TICK = null;
+const LOCK_WRITE_RPCS = new Set(["create_oncall_rota_period","archive_oncall_rota_period","reopen_oncall_rota_period","complete_oncall_rota_period","set_oncall_user_color","set_oncall_bank_holiday","remove_oncall_bank_holiday","set_oncall_assignment","clear_oncall_assignment","bulk_set_oncall_assignments","annotate_oncall_assignments","clear_oncall_audit_trail","clear_oncall_swap_log"]);
+function canEdit() { return isLeadPlus(PROFILE) && Date.now() < EDIT_UNTIL; }
+function fmtLeft(ms) { const t = Math.max(0, Math.ceil(ms / 1000)); return Math.floor(t / 60) + ":" + String(t % 60).padStart(2, "0"); }
+function applyLockState(rerender) {
+  if (!isLeadPlus(PROFILE)) return;
+  const open = canEdit();
+  document.getElementById("lockBar").style.display = "";
+  document.getElementById("buildRotaCard").style.display = open ? "" : "none";
+  document.getElementById("unlockBtn").style.display = open ? "none" : "";
+  document.getElementById("lockNowBtn").style.display = open ? "" : "none";
+  document.getElementById("clearOncallAuditBtn").style.display = (open && PROFILE.role === "developer") ? "" : "none";
+  document.getElementById("clearOncallSwapBtn").style.display = (open && PROFILE.role === "developer") ? "" : "none";
+  const pill = document.getElementById("lockPill");
+  pill.className = "lockpill" + (open ? " open" : "");
+  pill.innerHTML = open ? "&#128275; Editing unlocked — " + fmtLeft(EDIT_UNTIL - Date.now()) + " left" : "&#128274; Locked";
+  if (open && !LOCK_TICK) LOCK_TICK = setInterval(tickLock, 1000);
+  if (!open && LOCK_TICK) { clearInterval(LOCK_TICK); LOCK_TICK = null; }
+  if (rerender) {
+    if (!open) { clearSelection(); document.getElementById("cellOverlay").style.display = "none"; }
+    renderRota();
+  }
+}
+function tickLock() {
+  if (Date.now() >= EDIT_UNTIL) { EDIT_UNTIL = 0; applyLockState(true); return; }
+  applyLockState(false);
+}
+async function initEditLock() {
+  try {
+    const { data } = await sb.rpc("oncall_edit_status");
+    if (data) EDIT_UNTIL = new Date(data).getTime();
+  } catch (e) {}
+  applyLockState(false);
+  // Any successful write extends the window (the database does the same); a "locked" error re-locks the page.
+  const orig = sb.rpc.bind(sb);
+  sb.rpc = async (name, args, opts) => {
+    const r = await orig(name, args, opts);
+    if (LOCK_WRITE_RPCS.has(name)) {
+      if (!r.error) { EDIT_UNTIL = Date.now() + 10 * 60 * 1000; applyLockState(false); }
+      else if (/on-call editing is locked/i.test(r.error.message || "")) { EDIT_UNTIL = 0; applyLockState(true); }
+    }
+    return r;
+  };
+  document.getElementById("unlockForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const btn = document.getElementById("unlockGo"), msg = document.getElementById("unlockMsg");
+    btn.disabled = true; msg.innerHTML = "";
+    try {
+      const { data, error } = await sb.rpc("unlock_oncall_editing", { p_password: document.getElementById("unlockPw").value });
+      if (error) throw error;
+      if (!data) { showMsg(msg, "That password isn't right.", "error"); return; }
+      EDIT_UNTIL = new Date(data).getTime();
+      closeUnlock();
+      applyLockState(true);
+      fillBuildPersonOptions(); renderColourRows();
+    } catch (err) { showMsg(msg, err.message || "Could not unlock.", "error"); }
+    finally { btn.disabled = false; document.getElementById("unlockPw").value = ""; }
+  });
+}
+function openUnlock() { document.getElementById("unlockMsg").innerHTML = ""; document.getElementById("unlockOverlay").style.display = "flex"; setTimeout(() => document.getElementById("unlockPw").focus(), 30); }
+function closeUnlock() { document.getElementById("unlockOverlay").style.display = "none"; document.getElementById("unlockPw").value = ""; }
+async function clearOncallAudit() {
+  if (!await uiConfirm("Permanently delete every on-call audit entry? This only clears the on-call trail (not leave, users or settings) and the rota itself is not changed. It cannot be undone.", "Clear on-call audit trail for system reset")) return;
+  const { data, error } = await sb.rpc("clear_oncall_audit_trail");
+  if (error) { uiAlert(error.message || "Could not clear the audit trail.", "Error"); return; }
+  AUDIT_LOADED = false;
+  await loadAudit(true);
+  uiAlert(`Cleared ${data} on-call audit entr${data === 1 ? "y" : "ies"}.`, "Done");
+}
+async function clearOncallSwapLog() {
+  if (!await uiConfirm("Permanently delete every on-call swap request (pending, completed, declined and cancelled)? The rota itself is not changed. It cannot be undone.", "Clear on-call swap log for system reset")) return;
+  const { data, error } = await sb.rpc("clear_oncall_swap_log");
+  if (error) { uiAlert(error.message || "Could not clear the swap log.", "Error"); return; }
+  AUDIT_LOADED = false;
+  try { await loadPendingSwaps(); await loadAssignments(); renderRota(); await loadAudit(true); } catch (e) {}
+  uiAlert(`Cleared ${data} swap request${data === 1 ? "" : "s"}.`, "Done");
+}
+async function lockNow() {
+  try { await sb.rpc("lock_oncall_editing"); } catch (e) {}
+  EDIT_UNTIL = 0; applyLockState(true);
+}
+
+(async () => {
+  PROFILE = await requireAuth(null); // any authenticated, active user can view
+  if (!PROFILE) return;
+
+  if (isLeadPlus(PROFILE)) {
+    setupBankHolidayForm();
+    setupPeriodForm();
+    await initEditLock();
+  }
+  if (isOncallPoolMember(PROFILE)) {
+    document.getElementById("tabBtn-mydates").style.display = "";
+    document.getElementById("tabBtn-swaps").style.display = "";
+    document.getElementById("swapModeBtn").style.display = "";
+    document.getElementById("swapHint").style.display = "";
+  }
+  if (isLeadPlus(PROFILE)) {
+    document.getElementById("tabBtn-approvals").style.display = "";
+  }
+
+  SELECTED_SITE = PROFILE.oncall_st_richards && !PROFILE.oncall_worthing ? "st_richards" : "worthing";
+  document.getElementById("siteSelect").value = SELECTED_SITE;
+  document.getElementById("siteSelect").addEventListener("change", async (e) => {
+    SELECTED_SITE = e.target.value;
+    clearSelection();
+    computeRange();
+    await loadProfiles();
+    await loadAssignments();
+    renderRota();
+    renderLegend();
+    if (isLeadPlus(PROFILE)) { fillBuildPersonOptions(); renderColourRows(); }
+  });
+  document.getElementById("periodSelect").addEventListener("change", onPeriodSelected);
+
+  computeRange();
+
+  await loadProfiles();
+  await loadBankHolidays();
+  await loadPeriods();
+  await loadAssignments();
+  renderRota();
+  renderLegend();
+  if (isLeadPlus(PROFILE)) { fillBuildPersonOptions(); renderColourRows(); }
+
+  if (isOncallPoolMember(PROFILE)) {
+    await loadMyDates();
+    await setupSwapsTab();
+  }
+  if (isLeadPlus(PROFILE)) {
+    await loadApprovals();
+  }
+})();
+
+/* ---------------- tabs ---------------- */
+function showOncallTab(name) {
+  if (name === "audit" && !AUDIT_LOADED) loadAudit(true);
+  ["rota","mydates","swaps","approvals","audit"].forEach(t => {
+    const el = document.getElementById("tab-" + t);
+    if (el) el.style.display = t === name ? "" : "none";
+    const btn = document.getElementById("tabBtn-" + t);
+    if (btn) btn.classList.toggle("active", t === name);
+  });
+}
+
+/* ---------------- date helpers ---------------- */
+function sundayOf(d) {
+  const x = new Date(d);
+  x.setDate(x.getDate() - x.getDay()); // getDay(): 0=Sun..6=Sat
+  x.setHours(0, 0, 0, 0);
+  return x;
+}
+function addDays(d, n) { const x = new Date(d); x.setDate(x.getDate() + n); return x; }
+function ymd(d) {
+  const y = d.getFullYear(), m = String(d.getMonth() + 1).padStart(2, "0"), day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+function isoWeekNumber(d) {
+  const t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+  const dayNum = (t.getUTCDay() + 6) % 7;
+  t.setUTCDate(t.getUTCDate() - dayNum + 3);
+  const firstThursday = new Date(Date.UTC(t.getUTCFullYear(), 0, 4));
+  const diff = t - firstThursday;
+  return 1 + Math.round(diff / (7 * 24 * 3600 * 1000));
+}
+function sameDate(d) { const t = new Date(); return ymd(d) === ymd(t); }
+
+/* ---------------- data loading ---------------- */
+async function loadProfiles() {
+  // Names-only RPC so every signed-in user (not just Lead Pharmacist+) can
+  // see who is on call; the profiles table itself is own-row only.
+  const { data, error } = await sb.rpc("get_oncall_people");
+  if (error) console.error("get_oncall_people", error);
+  PROFILES = data || [];
+}
+function poolFor(site) {
+  const field = site === "worthing" ? "oncall_worthing" : "oncall_st_richards";
+  return PROFILES.filter(p => p.active && p[field]);
+}
+function profileById(id) { return PROFILES.find(p => p.id === id); }
+function colorFor(p) {
+  if (!p) return "#888";
+  return (p.oncall_color || "").toLowerCase() || DEFAULT_ONCALL_COLORS[Math.abs((p.id || "").split("-")[0].split("").reduce((a, c) => a + c.charCodeAt(0), 0)) % DEFAULT_ONCALL_COLORS.length];
+}
+
+// Black or near-black text on light colours, white on dark ones.
+function textOn(hex) {
+  const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex || "");
+  if (!m) return "#1f2430";
+  const [r, g, b] = [1, 2, 3].map(i => parseInt(m[i], 16));
+  return (0.299 * r + 0.587 * g + 0.114 * b) > 150 ? "#1f2430" : "#ffffff";
+}
+function isDraftPeriod() { return !!SELECTED_PERIOD && !SELECTED_PERIOD.completed_at; }
+
+// The whole year (or the chosen rota period) is shown on one page.
+function computeRange() {
+  const title = document.getElementById("rotaTitle"), sub = document.getElementById("rotaSubtitle");
+  if (!SELECTED_PERIOD) {
+    // No rolling/free-browse view: the rota only exists inside a rota period.
+    RANGE_FIRST = RANGE_LAST = null;
+    RANGE_START = sundayOf(new Date());
+    WEEKS_SHOWN = 0;
+    title.textContent = `On-Call Rota \u2014 ${SITE_LABEL[SELECTED_SITE] || SELECTED_SITE}`;
+    sub.textContent = "";
+    updateCompleteUi();
+    return;
+  }
+  RANGE_FIRST = new Date(SELECTED_PERIOD.start_date + "T00:00:00");
+  RANGE_LAST = new Date(SELECTED_PERIOD.end_date + "T00:00:00");
+  RANGE_START = sundayOf(RANGE_FIRST);
+  WEEKS_SHOWN = Math.floor(Math.round((RANGE_LAST - RANGE_START) / 86400000) / 7) + 1;   // round first: DST makes a "day" 23/25h
+  const fmt = d => d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+  const days = Math.round((RANGE_LAST - RANGE_FIRST) / 86400000) + 1;
+  title.textContent = `On-Call Rota ${SELECTED_PERIOD.label} \u2014 ${SITE_LABEL[SELECTED_SITE] || SELECTED_SITE}`;
+  sub.textContent = `${fmt(RANGE_FIRST)} \u2013 ${fmt(RANGE_LAST)} (${days} days)` +
+    (SELECTED_PERIOD.status === "archived" ? " \u00b7 archived (read-only)" : "");
+  const pill = SELECTED_PERIOD.completed_at
+    ? `<span class="status-pill done">Completed ${escapeHtml(fmtDate(String(SELECTED_PERIOD.completed_at).slice(0, 10)))}</span>`
+    : `<span class="status-pill draft">Draft</span>`;
+  sub.insertAdjacentHTML("beforeend", pill);
+  updateCompleteUi();
+}
+
+let PENDING_SWAPS = {};   // assignment_id -> { request_id, status, requested_by, counterparty_id }
+async function loadPendingSwaps() {
+  const { data, error } = await sb.rpc("get_oncall_pending_swaps");
+  if (error) { console.error("get_oncall_pending_swaps", error); }
+  PENDING_SWAPS = {};
+  (data || []).forEach(r => { PENDING_SWAPS[r.assignment_id] = r; });
+}
+async function refreshRota() { await loadAssignments(); renderRota(); }
+
+async function loadAssignments() {
+  await loadPendingSwaps();
+  const msg = document.getElementById("rotaMsg");
+  if (!SELECTED_PERIOD) { ASSIGNMENTS = []; populateFilter(); return; }
+  const start = ymd(RANGE_START);
+  const end = ymd(addDays(RANGE_START, WEEKS_SHOWN * 7 - 1));
+  const { data, error } = await sb.from("oncall_assignments").select("*")
+    .eq("site", SELECTED_SITE).gte("shift_date", start).lte("shift_date", end);
+  if (error) { showMsg(msg, error.message, "error"); return; }
+  ASSIGNMENTS = data || [];
+  msg.innerHTML = "";
+  populateFilter();
+}
+
+function assignmentFor(date, dutyType) {
+  const d = ymd(date);
+  return ASSIGNMENTS.find(a => a.shift_date === d && a.duty_type === dutyType);
+}
+
+async function loadBankHolidays() {
+  const { data, error } = await sb.from("oncall_bank_holidays").select("*").order("holiday_date");
+  if (error) { showMsg(document.getElementById("bhMsg") || document.getElementById("rotaMsg"), error.message, "error"); return; }
+  BANK_HOLIDAYS = data || [];
+  if (isLeadPlus(PROFILE)) renderBankHolidayRows();
+}
+function bankHolidayFor(day) { return BANK_HOLIDAYS.find(h => h.holiday_date === ymd(day)); }
+function isBankHoliday(day) { return !!bankHolidayFor(day); }
+
+function setupBankHolidayForm() {
+  document.getElementById("bhForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const msg = document.getElementById("bhMsg");
+    const date = document.getElementById("bhDate").value;
+    const label = document.getElementById("bhLabel").value.trim() || null;
+    if (!date) { showMsg(msg, "Pick a date.", "error"); return; }
+    try {
+      const { error } = await sb.rpc("set_oncall_bank_holiday", { p_date: date, p_label: label, p_color: document.getElementById("bhColor").value });
+      if (error) throw error;
+      document.getElementById("bhForm").reset();
+      document.getElementById("bhColor").value = DEFAULT_BH_COLOR;
+      await loadBankHolidays();
+      renderRota();
+    } catch (err) { showMsg(msg, err.message, "error"); }
+  });
+}
+
+async function bulkAddBankHolidays() {
+  const msg = document.getElementById("bhMsg"), btn = document.getElementById("bhBulkBtn");
+  const parsed = parseUkDates(document.getElementById("bhBulk").value);
+  if (!parsed.dates.length) { showMsg(msg, "No valid dates found. Use DD/MM/YYYY, one per line.", "error"); return; }
+  if (parsed.bad && parsed.bad.length) { showMsg(msg, "Not recognised: " + parsed.bad.join(", "), "error"); return; }
+  const have = new Set(BANK_HOLIDAYS.map(h => h.holiday_date));
+  const fresh = parsed.dates.filter(d => !have.has(d));
+  btn.disabled = true;
+  try {
+    for (const d of fresh) {
+      const { error } = await sb.rpc("set_oncall_bank_holiday", { p_date: d, p_label: null, p_color: document.getElementById("bhColor").value });
+      if (error) throw error;
+    }
+    document.getElementById("bhBulk").value = "";
+    await loadBankHolidays();
+    renderRota();
+    showMsg(msg, `Added ${fresh.length} bank holiday${fresh.length === 1 ? "" : "s"}` + (parsed.dates.length > fresh.length ? ` (${parsed.dates.length - fresh.length} already in the list)` : "") + ". Add names below.", "ok");
+  } catch (err) { showMsg(msg, err.message, "error"); }
+  finally { btn.disabled = false; }
+}
+document.getElementById("bhBulkBtn").addEventListener("click", bulkAddBankHolidays);
+async function changeBhLabel(dateStr, label) {
+  const msg = document.getElementById("bhMsg");
+  const h = BANK_HOLIDAYS.find(x => x.holiday_date === dateStr);
+  try {
+    const { error } = await sb.rpc("set_oncall_bank_holiday", { p_date: dateStr, p_label: label.trim() || null, p_color: h ? h.color : null });
+    if (error) throw error;
+    await loadBankHolidays();
+    renderRota();
+  } catch (err) { showMsg(msg, err.message, "error"); }
+}
+function renderBankHolidayRows() {
+  const wrap = document.getElementById("bhRows");
+  wrap.innerHTML = BANK_HOLIDAYS.map(h => `
+    <div class="holiday-row">
+      <input type="color" value="${escapeHtml(h.color || DEFAULT_BH_COLOR)}" style="width:44px;height:30px;padding:2px;cursor:pointer;" title="Change colour" aria-label="Colour for ${escapeHtml(h.holiday_date)}" onchange="changeBhColor('${h.holiday_date}', this.value)">
+      <strong>${fmtDate(h.holiday_date)}</strong>
+      <input type="text" value="${escapeHtml(h.label || "")}" placeholder="Name (e.g. Good Friday)" maxlength="80" aria-label="Name for ${escapeHtml(h.holiday_date)}" style="flex:1;min-width:140px;max-width:260px;" onchange="changeBhLabel('${h.holiday_date}', this.value)">
+      <span class="spacer"></span>
+      <button class="danger" onclick="removeBankHoliday('${h.holiday_date}')">Remove</button>
+    </div>`).join("") || `<p class="small">No on-call bank holidays set yet.</p>`;
+}
+
+async function changeBhColor(dateStr, color) {
+  const msg = document.getElementById("bhMsg");
+  const h = BANK_HOLIDAYS.find(x => x.holiday_date === dateStr);
+  try {
+    const { error } = await sb.rpc("set_oncall_bank_holiday", { p_date: dateStr, p_label: h ? h.label : null, p_color: color });
+    if (error) throw error;
+    await loadBankHolidays();
+    renderRota();
+  } catch (err) { showMsg(msg, err.message, "error"); }
+}
+
+async function removeBankHoliday(dateStr) {
+  const msg = document.getElementById("bhMsg");
+  if (!await uiConfirm("Remove this bank holiday?")) return;
+  try {
+    const { error } = await sb.rpc("remove_oncall_bank_holiday", { p_date: dateStr });
+    if (error) throw error;
+    await loadBankHolidays();
+    renderRota();
+  } catch (err) { showMsg(msg, err.message, "error"); }
+}
+
+/* ---------------- rota periods ---------------- */
+async function loadPeriods() {
+  const { data, error } = await sb.from("oncall_rota_periods").select("*").order("start_date", { ascending: false });
+  if (error) { showMsg(document.getElementById("rotaMsg"), error.message, "error"); return; }
+  ROTA_PERIODS = data || [];
+  renderPeriodSelect();
+}
+
+function renderPeriodSelect() {
+  const sel = document.getElementById("periodSelect");
+  const prevValue = sel.value;
+  sel.innerHTML = (ROTA_PERIODS.length ? "" : `<option value="">No rota period yet</option>`) + ROTA_PERIODS
+    .map(p => `<option value="${p.id}">${escapeHtml(p.label)}${p.status === "archived" ? " (archived)" : ""}</option>`).join("");
+  if (prevValue && ROTA_PERIODS.some(p => p.id === prevValue)) {
+    sel.value = prevValue;
+  } else if (ROTA_PERIODS.length) {
+    // Default: the period covering today; otherwise the most recent one that has
+    // started; otherwise the next one to start.
+    const today = ymd(new Date());
+    const byStart = ROTA_PERIODS.slice().sort((a, b) => a.start_date.localeCompare(b.start_date));
+    const pick = byStart.find(p => p.start_date <= today && p.end_date >= today)
+      || byStart.filter(p => p.start_date <= today).pop()
+      || byStart[0];
+    sel.value = pick.id;
+  }
+  applyPeriodSelection();
+}
+
+// Updates SELECTED_PERIOD/RANGE_START/the Archive button from the
+// dropdown's current value, but doesn't itself fetch or redraw —
+// callers do that afterwards (so loadPeriods(), called once during
+// page load, doesn't race the rest of the init sequence's own
+// loadAssignments()/renderRota() call).
+function applyPeriodSelection() {
+  const id = document.getElementById("periodSelect").value;
+  SELECTED_PERIOD = ROTA_PERIODS.find(p => p.id === id) || null;
+  const archiveBtn = document.getElementById("periodArchiveBtn");
+  if (SELECTED_PERIOD && isLeadPlus(PROFILE)) {
+    archiveBtn.style.display = "";
+    archiveBtn.textContent = SELECTED_PERIOD.status === "archived" ? "Reopen" : "Archive";
+  } else {
+    archiveBtn.style.display = "none";
+  }
+  computeRange();
+}
+
+// The dropdown's own change handler — here a fetch+redraw is correct,
+// since nothing else is about to do it.
+async function onPeriodSelected() {
+  applyPeriodSelection();
+  await loadAssignments();
+  renderRota();
+}
+
+function openPeriodModal() {
+  document.getElementById("periodMsg").innerHTML = "";
+  document.getElementById("periodForm").reset();
+  document.getElementById("periodOverlay").style.display = "flex";
+}
+function updatePeriodDays() {
+  const s = document.getElementById("periodStart").value, e = document.getElementById("periodEnd").value;
+  const el = document.getElementById("periodDays");
+  if (!s || !e || e < s) { el.textContent = ""; return; }
+  const days = Math.round((new Date(e + "T00:00:00") - new Date(s + "T00:00:00")) / 86400000) + 1;
+  el.textContent = `${days} day${days === 1 ? "" : "s"}, from ${fmtDate(s)} to ${fmtDate(e)} inclusive.`;
+}
+function closePeriodModal() { document.getElementById("periodOverlay").style.display = "none"; }
+
+function setupPeriodForm() {
+  // Typing a year as the name pre-fills 1 Jan - 31 Dec of that year (still editable).
+  document.getElementById("periodLabel").addEventListener("input", (e) => {
+    const m = /^\s*((?:19|20)\d{2})\s*$/.exec(e.target.value);
+    if (m) {
+      document.getElementById("periodStart").value = `${m[1]}-01-01`;
+      document.getElementById("periodEnd").value = `${m[1]}-12-31`;
+      updatePeriodDays();
+    }
+  });
+  ["periodStart", "periodEnd"].forEach(id => document.getElementById(id).addEventListener("input", updatePeriodDays));
+  document.getElementById("periodForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const msg = document.getElementById("periodMsg");
+    const btn = document.getElementById("periodSaveBtn");
+    const label = document.getElementById("periodLabel").value.trim();
+    const start = document.getElementById("periodStart").value;
+    const end = document.getElementById("periodEnd").value;
+    if (!label || !start || !end) { showMsg(msg, "Fill in every field.", "error"); return; }
+    if (end < start) { showMsg(msg, "End date must be on or after the start date.", "error"); return; }
+    if (!/(19|20)\d{2}/.test(label)) { showMsg(msg, "The name must include the year, e.g. 2027.", "error"); return; }
+    if ((new Date(end + "T00:00:00") - new Date(start + "T00:00:00")) / 86400000 > 365) { showMsg(msg, "A rota period covers at most one year (366 days).", "error"); return; }
+    btn.disabled = true; btn.textContent = "Creating…";
+    try {
+      const { data, error } = await sb.rpc("create_oncall_rota_period", { p_label: label, p_start_date: start, p_end_date: end });
+      if (error) throw error;
+      closePeriodModal();
+      await loadPeriods();
+      const sel = document.getElementById("periodSelect");
+      sel.value = data.id;
+      await onPeriodSelected();
+    } catch (err) {
+      showMsg(msg, err.message, "error");
+    } finally {
+      btn.disabled = false; btn.textContent = "Create";
+    }
+  });
+}
+
+async function toggleArchivePeriod() {
+  if (!SELECTED_PERIOD) return;
+  const archiving = SELECTED_PERIOD.status !== "archived";
+  if (!await uiConfirm(archiving
+    ? `Archive "${SELECTED_PERIOD.label}"? No further changes can be made to shifts inside it until it's reopened.`
+    : `Reopen "${SELECTED_PERIOD.label}" for editing?`)) return;
+  try {
+    const fn = archiving ? "archive_oncall_rota_period" : "reopen_oncall_rota_period";
+    const { error } = await sb.rpc(fn, { p_period_id: SELECTED_PERIOD.id });
+    if (error) throw error;
+    await loadPeriods();
+  } catch (err) { showMsg(document.getElementById("rotaMsg"), err.message, "error"); }
+}
+
+/* ---------------- rota rendering ---------------- */
+let FILTER_USER = "";   // "" = everyone
+function populateFilter() {
+  const sel = document.getElementById("personFilter");
+  const ids = new Set(poolFor(SELECTED_SITE).map(p => p.id));
+  ASSIGNMENTS.forEach(a => ids.add(a.user_id));          // include anyone already on the rota
+  const people = Array.from(ids).map(profileById).filter(Boolean).sort((a, b) => a.full_name.localeCompare(b.full_name));
+  if (FILTER_USER && !ids.has(FILTER_USER)) FILTER_USER = "";
+  sel.innerHTML = `<option value="">Everyone</option>` +
+    (PROFILE && ids.has(PROFILE.id) ? `<option value="${PROFILE.id}">My shifts</option>` : "") +
+    people.map(p => `<option value="${p.id}">${escapeHtml(p.full_name)} (${escapeHtml(p.initials)})</option>`).join("");
+  sel.value = FILTER_USER;
+}
+function onPersonFilter() {
+  FILTER_USER = document.getElementById("personFilter").value;
+  clearSelection();
+  renderRota();
+}
+
+function renderLegend() {
+  populateFilter();
+  const wrap = document.getElementById("rotaLegend");
+  const pool = poolFor(SELECTED_SITE);
+  let html = `<div style="margin:6px 0;">
+    <span class="legend-sw"><i style="background:#f8d4e1"></i>Sun &ndash; Tue (day)</span>
+    <span class="legend-sw"><i style="background:#cdeccf"></i>Wed &ndash; Sat (day)</span>
+    <span class="legend-sw"><i style="background:${DEFAULT_BH_COLOR}"></i>Bank holiday (colour set per day)</span>
+  </div>`;
+  html += `<div class="small" style="margin:4px 0;">Dashed outline = a swap has been requested for that shift. Click any shift that has been swapped, has a note or is awaiting a swap to see the details.</div>`;
+  if (pool.length) html += `<div class="small" style="margin:4px 0;"><strong>Key:</strong> ${pool.map(p => `<span class="legend-sw" style="margin-right:10px;"><i style="background:${escapeHtml(colorFor(p))}"></i>${escapeHtml(p.initials)} = ${escapeHtml(p.full_name)}</span>`).join("")}</div>`;
+  if (!pool.length) html += `<p class="small">Nobody is in this site's on-call pool yet — set it up from Admin &rarr; Users &rarr; Edit on-call.</p>`;
+  wrap.innerHTML = html;
+}
+
+function renderRota() {
+  const grid = document.getElementById("rotaGrid");
+  if (!SELECTED_PERIOD) {
+    document.getElementById("filterSummary").style.display = "none";
+    grid.innerHTML = `<div class="card" style="grid-column:1/-1;margin:0;"><p style="margin:0;">${isLeadPlus(PROFILE) && !canEdit()
+      ? "There is no rota period yet. Unlock editing above to create one."
+      : isLeadPlus(PROFILE)
+      ? "There is no rota period yet. Use <strong>+ New period</strong> to create one — give it a name that includes the year (e.g. 2027) and its exact first and last dates (e.g. 1 Jan 2027 to 31 Dec 2027), then allocate the shifts."
+      : "No on-call rota has been published yet."}</p></div>`;
+    return;
+  }
+  // Layout: 4 full weeks per row. A week that is only partly inside the period (e.g. the
+  // first week of a year that starts on a Friday) is shown on a row of its own.
+  const rowsHtml = [];
+  let chunk = [];
+  const flush = () => { if (chunk.length) rowsHtml.push(`<div class="oncall-weekrow">${chunk.join("")}</div>`); chunk = []; };
+  for (let w = 0; w < WEEKS_SHOWN; w++) {
+    const ws = addDays(RANGE_START, w * 7);
+    const html = renderWeekBlock(ws);
+    if (!html) continue;
+    const partial = ws < RANGE_FIRST || addDays(ws, 6) > RANGE_LAST;
+    if (partial) { flush(); rowsHtml.push(`<div class="oncall-weekrow">${html}</div>`); }
+    else { chunk.push(html); if (chunk.length === 4) flush(); }
+  }
+  flush();
+  const blocks = rowsHtml;
+  const sum = document.getElementById("filterSummary");
+  if (FILTER_USER) {
+    const mine = ASSIGNMENTS.filter(a => a.user_id === FILTER_USER);
+    const oc = mine.filter(a => a.duty_type === "on_call").length, os = mine.length - oc;
+    const p = profileById(FILTER_USER);
+    sum.style.display = "";
+    sum.innerHTML = `<strong>${escapeHtml(p ? p.full_name : "")}</strong> &mdash; ${mine.length} shift${mine.length === 1 ? "" : "s"} (${oc} overnight, ${os} onsite) shown below; everyone else is hidden.`;
+    grid.innerHTML = blocks.join("") || `<p class="small">No shifts for this person in the period shown.</p>`;
+  } else {
+    sum.style.display = "none";
+    grid.innerHTML = blocks.join("");
+  }
+}
+
+function renderWeekBlock(weekStart) {
+  if (FILTER_USER) {
+    const startS = ymd(weekStart), endS = ymd(addDays(weekStart, 6));
+    if (!ASSIGNMENTS.some(a => a.user_id === FILTER_USER && a.shift_date >= startS && a.shift_date <= endS)) return "";
+  }
+  // Weeks run Sunday-Saturday; the label uses the ISO week of the Monday inside the block.
+  const weekNum = isoWeekNumber(addDays(weekStart, 1));
+  let rows = "";
+  // Merged name per block (Sun-Tue, Wed-Sat) when one pharmacist holds the whole block and nothing needs per-day handling.
+  const mergeOn = !canEdit() && !SWAP_MODE && !SELECTED.size && !FILTER_USER;
+  const blockInfo = {};
+  if (mergeOn) {
+    // Consecutive days held by the same pharmacist form one block; a different person in the middle interrupts it.
+    let i = 0;
+    while (i < 7) {
+      const d = addDays(weekStart, i), r = (d < RANGE_FIRST || d > RANGE_LAST) ? null : assignmentFor(d, "on_call");
+      const okRow = x => x && !PENDING_SWAPS[x.id] && profileById(x.user_id);
+      if (!okRow(r)) { i++; continue; }
+      let n = 1;
+      while (i + n < 7) {
+        const d2 = addDays(weekStart, i + n);
+        if (d2 < RANGE_FIRST || d2 > RANGE_LAST) break;
+        const r2 = assignmentFor(d2, "on_call");
+        if (!okRow(r2) || r2.user_id !== r.user_id) break;
+        n++;
+      }
+      const rs = []; for (let k = 0; k < n; k++) rs.push([ymd(addDays(weekStart, i + k)), assignmentFor(addDays(weekStart, i + k), "on_call")]);
+      const sw = rs.find(x => x[1].replaced_user_id), nt = rs.find(x => x[1].note);
+      blockInfo[i] = { uid: r.user_id, span: n, start: ymd(addDays(weekStart, i)), hasInfo: !!(sw || nt) };
+      i += n;
+    }
+  }
+  for (let i = 0; i < 7; i++) {
+    const day = addDays(weekStart, i);
+    const dow = day.getDay();
+    const isWeekend = dow === 0 || dow === 6;
+    const isToday = sameDate(day);
+    const bh = bankHolidayFor(day);
+    const onCall = assignmentFor(day, "on_call");
+    const onsite = assignmentFor(day, "onsite");
+    const onsiteApplies = isWeekend || !!bh;
+    const outside = day < RANGE_FIRST || day > RANGE_LAST;
+    if (outside) {
+      rows += `<tr class="outside"><td class="daycell na" colspan="4">&nbsp;</td></tr>`;
+      continue;
+    }
+    const bg = bh ? (bh.color || DEFAULT_BH_COLOR) : (dow <= 2 ? "#f8d4e1" : "#cdeccf");
+    const cellStyle = `style="background:${escapeHtml(bg)};"`;
+    const viewOnly = mergeOn;   // read-only sheet look: onsite as a name pill on white
+    const osP = onsite && profileById(onsite.user_id);
+    const onsiteCell = viewOnly
+      ? (onsiteApplies && osP && !PENDING_SWAPS[onsite.id]
+          ? `<span class="os-name" title="${escapeHtml(osP.full_name)}${cellInfoText(onsite, "onsite", ymd(day)) ? " \u2014 click for details" : ""}"${cellInfoText(onsite, "onsite", ymd(day)) ? ` style="cursor:pointer;" onclick="showCellInfo('${ymd(day)}','onsite')"` : ""}>${escapeHtml(shortName(osP))}</span>${flagFor(day, "onsite", onsite)}`
+          : (onsiteApplies && (onsite || bh) ? renderChip(day, "onsite", onsite, !!bh) : ""))
+      : onsiteApplies
+      ? renderChip(day, "onsite", onsite, !!bh)
+      : "";
+    rows += `
+      <tr class="${isToday ? "today-row" : ""}">
+        <td class="daycell" ${cellStyle}>${WEEKDAY_NAMES[i]}${bh ? `<span class="bh-tag" title="${escapeHtml(bh.label || "Bank holiday")}">BH</span>` : ""}</td>
+        <td class="datecell" ${cellStyle}${bh && bh.label ? ` title="${escapeHtml(bh.label)}"` : ""}>${day.getDate()} ${MONTH_SHORT[day.getMonth()]}</td>
+        ${blockInfo[i] ? mergedCell(blockInfo[i]) : (inMerged(blockInfo, i) ? "" : (mergeOn && !onCall) ? `<td ${cellStyle}></td>` : `<td ${shiftStyle(onCall, cellStyle)}>${renderChip(day, "on_call", onCall)}</td>`)}
+        <td ${viewOnly && onsiteApplies && osP && !PENDING_SWAPS[onsite.id] ? `class="os-cell filled" style="background:${escapeHtml(colorFor(osP))} !important;color:${textOn(colorFor(osP))};"` : (viewOnly || !onsiteApplies) ? 'class="os-cell"' : shiftStyle(onsite, cellStyle)}>${onsiteCell}</td>
+      </tr>`;
+  }
+  return `
+    <div class="week-block">
+      <h4><span>Week ${weekNum}</span><span>${weekStart.getDate()} ${MONTH_SHORT[weekStart.getMonth()]} to ${addDays(weekStart, 6).getDate()} ${MONTH_SHORT[addDays(weekStart, 6).getMonth()]}</span></h4>
+      <table>
+        <colgroup><col style="width:15%"><col style="width:21%"><col style="width:32%"><col style="width:32%"></colgroup>
+        <thead><tr><th>Day</th><th>Date</th><th>Overnight</th><th>Onsite</th></tr></thead>
+        <tbody>${rows}</tbody>
+      </table>
+    </div>`;
+}
+
+// First name only; people who share a first name get the first initial of their surname too (both of them).
+function shortName(p) {
+  const first = (p.full_name || "").trim().split(/\s+/)[0] || p.initials || "?";
+  const dup = PROFILES.filter(q => ((q.full_name || "").trim().split(/\s+/)[0] || "").toLowerCase() === first.toLowerCase()).length > 1;
+  if (!dup) return first;
+  const parts = (p.full_name || "").trim().split(/\s+/);
+  return parts.length > 1 ? first + " " + parts[parts.length - 1][0].toUpperCase() + "." : first;
+}
+// Extra info (manual swap, note, swap in progress) is not drawn in the cell: it opens when the cell or block is clicked.
+function flagFor() { return ""; }
+function cellInfoText(row, dutyType, dateStr) {
+  if (!row) return "";
+  const out = [];
+  if (row.replaced_user_id) {
+    const by = profileById(row.updated_by);
+    out.push(swapSentence(row) + (by ? ` Changed by ${by.full_name} on ${fmtDateTime(row.updated_at)}.` : ""));
+  }
+  if (row.note && !row.replaced_user_id) { const p = profileById(row.user_id); out.push(`Note (${p ? p.full_name : "Unknown"}): ${row.note}`); }
+  const ps = PENDING_SWAPS[row.id];
+  if (ps) {
+    const a = profileById(ps.requested_by), b = profileById(ps.counterparty_id);
+    out.push(`Swap requested (${a ? a.full_name : "?"} with ${b ? b.full_name : "?"}) \u2014 ${ps.status === "awaiting_approval" ? "agreed, awaiting Lead Pharmacist approval" : "awaiting " + (b ? b.full_name : "the other pharmacist") + "'s reply"}. This date can't be offered in another swap until it is cancelled or declined.`);
+  }
+  return out.length ? `${DUTY_LABEL[dutyType]} \u2014 ${fmtDate(dateStr)}\n` + out.join("\n") : "";
+}
+function showCellInfo(dateStr, dutyType) {
+  const row = ASSIGNMENTS.find(a => a.shift_date === dateStr && a.duty_type === dutyType);
+  const t = cellInfoText(row, dutyType, dateStr);
+  if (t) uiAlert(`${SITE_LABEL[SELECTED_SITE]}\n${t}`, "Shift details");
+}
+function showBlockInfo(start, span) {
+  const parts = [];
+  for (let k = 0; k < span; k++) {
+    const d = addDays(new Date(start + "T00:00:00"), k), ds = ymd(d);
+    const row = ASSIGNMENTS.find(a => a.shift_date === ds && a.duty_type === "on_call");
+    const t = cellInfoText(row, "on_call", ds);
+    if (t) parts.push(t);
+  }
+  if (parts.length) uiAlert(`${SITE_LABEL[SELECTED_SITE]}\n` + parts.join("\n\n"), "Shift details");
+}
+function inMerged(info, i) { return Object.keys(info).some(k => i > +k && i < +k + info[k].span); }
+function mergedCell(b) {
+  const p = profileById(b.uid), c = colorFor(p);
+  const swappable = isOncallPoolMember(PROFILE) && !isReadOnlyRole(PROFILE);
+  const clickable = swappable || b.hasInfo;
+  return `<td class="merged${clickable ? " clickable" : ""}" rowspan="${b.span}" style="background:${escapeHtml(c)};color:${textOn(c)};" title="${escapeHtml(p.full_name)}${b.hasInfo ? " \u2014 click for details" : (swappable ? " \u2014 click to select shifts for a swap" : "")}"${clickable ? ` onclick="mergedClick(event,'${b.start}',${b.span},${b.hasInfo})"` : ""}><span class="mname">${escapeHtml(shortName(p))}</span></td>`;
+}
+function mergedClick(e, start, span, hasInfo) {
+  if (hasInfo && !(e.ctrlKey || e.metaKey)) { showBlockInfo(start, span); return; }
+  if (!SWAP_MODE) toggleSwapMode();
+}
+
+// A filled Overnight / Onsite cell takes that pharmacist's own colour.
+function shiftStyle(row, fallback) {
+  const p = row && profileById(row.user_id);
+  if (!p) return fallback;
+  const c = colorFor(p);
+  return `style="background:${escapeHtml(c)};color:${textOn(c)};"`;
+}
+
+function renderChip(day, dutyType, row, requiresOnsite) {
+  const editable = canEdit() && !FILTER_USER;   // viewing one person: read-only
+  // On-call pharmacists (who are not Lead+) can select filled shifts to request a swap.
+  const swappable = !editable && !FILTER_USER && isOncallPoolMember(PROFILE);
+  if (FILTER_USER && (!row || row.user_id !== FILTER_USER)) return "";
+  const key = `${ymd(day)}|${dutyType}`;
+  const selCls = SELECTED.has(key) ? " sel" : "";
+  if (!row) {
+    const flagRequired = requiresOnsite && dutyType === "onsite";
+    const label = flagRequired ? "Onsite needed" : "&mdash;";
+    const cls = "person-chip empty" + (flagRequired ? " warn" : "") + (editable ? " clickable" : "") + selCls;
+    return editable
+      ? `<span class="${cls}" data-key="${key}" title="Click to assign. Ctrl-click to select several." onclick="cellClick(event,'${ymd(day)}','${dutyType}')">${label}</span>`
+      : `<span class="${cls}">${label}</span>`;
+  }
+  const p = profileById(row.user_id);
+  const label = p ? shortName(p) : "?";
+  let title = row.note ? `${p ? p.full_name : "Unknown"} \u2014 ${row.note}` : (p ? p.full_name : "Unknown");
+  if (swappable) title += " \u2014 Ctrl/Cmd-click to select for a swap";
+  const cls = "person-chip" + ((editable || swappable || cellInfoText(row, dutyType, ymd(day))) ? " clickable" : "") + selCls;
+  const hasInfo = !!cellInfoText(row, dutyType, ymd(day));
+  const onclick = (editable || swappable || hasInfo) ? ` onclick="cellClick(event,'${ymd(day)}','${dutyType}')"` : "";
+  const star = row.replaced_user_id
+    ? `<span class="swap-star" role="button" tabindex="0" title="Manually swapped \u2014 click for details" onclick="showSwapDetail(event,'${ymd(day)}','${dutyType}')" onkeydown="if(event.key==='Enter')showSwapDetail(event,'${ymd(day)}','${dutyType}')">*</span>`
+    : "";
+  const noteDot = (row.note && !row.replaced_user_id)
+    ? `<span class="note-dot" role="button" tabindex="0" title="${escapeHtml(row.note)}" onclick="showNoteDetail(event,'${ymd(day)}','${dutyType}')">&bull;</span>` : "";
+  const mine = FILTER_USER ? " mine" : "";
+  const tc = textOn(colorFor(p));
+  const ps = PENDING_SWAPS[row.id];
+  let pend = "", pendCls = "";
+  if (ps) {
+    const a = profileById(ps.requested_by), b = profileById(ps.counterparty_id);
+    const pair = `${a ? a.initials : "?"} \u21C4 ${b ? b.initials : "?"}`;
+    const review = ps.status === "awaiting_approval";
+    const tip = `Swap requested (${pair}) \u2014 ${review ? "agreed, awaiting Lead Pharmacist approval" : "awaiting " + (b ? b.full_name : "the other pharmacist") + "'s reply"}. This date can't be offered in another swap until it is cancelled or declined.`;
+    pendCls = " swap-pending";
+    title += " \u2014 SWAP REQUESTED (" + pair + ")";
+    pend = `<span class="swap-flag${review ? " review" : ""}" title="${escapeHtml(tip)}">\u21C4</span>`;
+  }
+  return `<span class="${cls}${mine}${pendCls}" style="color:${tc};" data-key="${key}" title="${escapeHtml(title)}"${onclick}>${escapeHtml(label)}</span>`;
+}
+
+/* ---------------- Large week view (4 weeks, full screen) ---------------- */
+let BIG_START = null, BIG_FOLLOW = true, BIG_TIMER = null, BIG_DAY = "";
+const bigThisWeek = () => sundayOf(new Date());
+function openBigView() {
+  if (!SELECTED_PERIOD) return;
+  let ov = document.getElementById("bigView");
+  if (!ov) {
+    ov = document.createElement("div"); ov.id = "bigView"; ov.className = "bv"; ov.setAttribute("role", "dialog"); ov.setAttribute("aria-modal", "true"); ov.setAttribute("aria-label", "On-call rota, four week view");
+    ov.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-bv]"); if (!b) return;
+      const a = b.dataset.bv;
+      if (a === "close") closeBigView();
+      else if (a === "today") { BIG_START = bigThisWeek(); BIG_FOLLOW = true; renderBigView(); }
+      else { BIG_START = addDays(BIG_START, a === "prev" ? -28 : 28); BIG_FOLLOW = ymd(BIG_START) === ymd(bigThisWeek()); renderBigView(); }
+    });
+    document.body.appendChild(ov);
+  }
+  BIG_START = bigThisWeek(); BIG_FOLLOW = true; BIG_DAY = ymd(new Date());
+  ov.hidden = false; document.body.style.overflow = "hidden";
+  renderBigView();
+  document.addEventListener("keydown", bigKey, true);
+  document.addEventListener("visibilitychange", bigTick);
+  clearInterval(BIG_TIMER); BIG_TIMER = setInterval(bigTick, 30000);
+  const c = ov.querySelector('[data-bv="close"]'); if (c) c.focus();
+}
+function closeBigView() {
+  const ov = document.getElementById("bigView"); if (ov) ov.hidden = true;
+  document.body.style.overflow = "";
+  clearInterval(BIG_TIMER); BIG_TIMER = null;
+  document.removeEventListener("keydown", bigKey, true);
+  document.removeEventListener("visibilitychange", bigTick);
+}
+function bigKey(e) {
+  const ov = document.getElementById("bigView"); if (!ov || ov.hidden) return;
+  if (e.key === "Escape") { e.stopPropagation(); closeBigView(); }
+  else if (e.key === "ArrowLeft") { e.preventDefault(); ov.querySelector('[data-bv="prev"]').click(); }
+  else if (e.key === "ArrowRight") { e.preventDefault(); ov.querySelector('[data-bv="next"]').click(); }
+}
+// Like the leave calendar, the view keeps itself on the right dates: when midnight passes the
+// "today" marker moves, and when a new week starts a view that was following this week rolls on.
+function bigTick() {
+  const ov = document.getElementById("bigView"); if (!ov || ov.hidden || document.hidden) return;
+  const day = ymd(new Date());
+  if (day === BIG_DAY) return;
+  BIG_DAY = day;
+  if (BIG_FOLLOW) BIG_START = bigThisWeek();
+  renderBigView(BIG_FOLLOW ? "Moved on to today's date." : "");
+}
+function bigPill(row) {
+  const p = row && profileById(row.user_id);
+  if (!p) return "";
+  if (FILTER_USER && row.user_id !== FILTER_USER) return "";
+  const c = colorFor(p);
+  let title = p.full_name + (row.note ? " \u2014 " + row.note : "");
+  let cls = "bv-pill", mark = "";
+  if (row.replaced_user_id) { cls += " swapped"; mark = " \u21C4"; title = swapSentence(row); }
+  const ps = PENDING_SWAPS[row.id];
+  if (ps) { cls += " swapped"; mark += " \u21C4?"; title += " \u2014 swap requested, not yet agreed"; }
+  return `<span class="${cls}" style="background:${escapeHtml(c)};color:${textOn(c)};" title="${escapeHtml(title)}">${escapeHtml(p.initials)} ${escapeHtml((p.full_name || "").split(" ")[0])}${mark}</span>`;
+}
+function renderBigView(notice) {
+  const ov = document.getElementById("bigView"); if (!ov || !SELECTED_PERIOD) return;
+  const nowWeek = bigThisWeek(), todayS = ymd(new Date());
+  const onThis = ymd(BIG_START) === ymd(nowWeek);
+  const endDay = addDays(BIG_START, 27);
+  const f = (d) => `${d.getDate()} ${MONTH_SHORT[d.getMonth()]}`;
+  let weeks = "";
+  for (let w = 0; w < 4; w++) {
+    const ws = addDays(BIG_START, w * 7), cur = ymd(ws) === ymd(nowWeek);
+    let days = "";
+    for (let i = 0; i < 7; i++) {
+      const day = addDays(ws, i), dow = day.getDay(), ds = ymd(day);
+      const out = day < RANGE_FIRST || day > RANGE_LAST;
+      if (out) { days += `<div class="bv-day out" aria-hidden="true"></div>`; continue; }
+      const bh = bankHolidayFor(day);
+      const bg = bh ? (bh.color || DEFAULT_BH_COLOR) : (dow <= 2 ? "#f8d4e1" : "#cdeccf");
+      const oc = assignmentFor(day, "on_call"), os = assignmentFor(day, "onsite");
+      const needs = dow === 0 || dow === 6 || !!bh;
+      const osHtml = needs ? (bigPill(os) || (os || FILTER_USER ? "" : `<span class="bv-need">Onsite needed</span>`)) : `<span class="bv-na">\u2014</span>`;
+      const today = ds === todayS;
+      days += `<div class="bv-day${today ? " today" : ""}${ds < todayS ? " past" : ""}"${today ? ' aria-current="date"' : ""}>
+        <div class="hd" style="background:${escapeHtml(bg)};"><span>${WEEKDAY_NAMES[i]}${bh ? ` <small title="${escapeHtml(bh.label || "Bank holiday")}">BH</small>` : ""}</span>${today ? '<span class="bv-tag">Today</span>' : ""}<em>${f(day)}</em></div>
+        <div class="bd"><div><div class="lab">Overnight</div>${bigPill(oc) || (FILTER_USER ? "" : '<span class="bv-na">\u2014</span>')}</div>${needs ? `<div><div class="lab">Onsite</div>${osHtml}</div>` : ""}</div></div>`;
+    }
+    weeks += `<section class="bv-wk${cur ? " cur" : ""}"><h3><span>Week ${isoWeekNumber(addDays(ws, 1))}${cur ? " \u2014 this week" : ""}</span><span>${f(ws)} to ${f(addDays(ws, 6))}</span></h3><div class="bv-days">${days}</div></section>`;
+  }
+  const filt = FILTER_USER ? profileById(FILTER_USER) : null;
+  ov.innerHTML = `<div class="bv-top"><h2>On-call rota</h2><span class="sub">${escapeHtml(SITE_LABEL[SELECTED_SITE] || "")} \u00B7 ${f(BIG_START)} to ${f(endDay)}${filt ? " \u00B7 " + escapeHtml(filt.full_name) + " only" : ""}</span><span class="spacer"></span>
+      <button class="secondary" data-bv="prev" aria-label="Previous four weeks">\u2190 Previous</button><button class="${onThis ? "primary" : "secondary"}" data-bv="today">This week</button><button class="secondary" data-bv="next" aria-label="Next four weeks">Next \u2192</button><button class="secondary" data-bv="close">Close</button></div>
+    ${onThis ? (notice ? `<div class="bv-banner" role="status">${escapeHtml(notice)}</div>` : "") : `<div class="bv-banner" role="status">Not showing this week. <button class="primary" data-bv="today">Back to this week</button></div>`}
+    <div class="bv-body" style="overflow:auto;">${weeks}</div>
+    <div class="bv-foot">Today is outlined and tagged. Earlier days are faded. \u21C4 marks a swapped shift; hover for details. Arrow keys move four weeks; Esc closes.</div>`;
+  const c = ov.querySelector('[data-bv="close"]');
+  if (document.activeElement === document.body && c) c.focus();
+}
+
+/* ---------------- manual-swap detail ("*") ---------------- */
+function swapSentence(row) {
+  const now = profileById(row.user_id), was = profileById(row.replaced_user_id);
+  const n = now ? now.initials : "?", w = was ? was.initials : "?";
+  let reason = (row.note || "").trim().replace(/[.\s]+$/, "");
+  if (reason && !/^due to\b/i.test(reason)) reason = "due to " + reason;
+  return `${n} swapped with ${w}${reason ? " " + reason : ""}. ${n} now covering.`;
+}
+function showNoteDetail(e, dateStr, dutyType) {
+  e.stopPropagation();
+  const row = ASSIGNMENTS.find(a => a.shift_date === dateStr && a.duty_type === dutyType);
+  if (!row) return;
+  const p = profileById(row.user_id);
+  uiAlert(`${p ? p.full_name : "Unknown"}: ${row.note}\n${SITE_LABEL[SELECTED_SITE]} \u2014 ${DUTY_LABEL[dutyType]} \u2014 ${fmtDate(dateStr)}`, "Shift note");
+}
+function showSwapDetail(e, dateStr, dutyType) {
+  e.stopPropagation();
+  const row = ASSIGNMENTS.find(a => a.shift_date === dateStr && a.duty_type === dutyType);
+  if (!row) return;
+  const by = profileById(row.updated_by);
+  const lines = [
+    swapSentence(row),
+    `${SITE_LABEL[SELECTED_SITE]} \u2014 ${DUTY_LABEL[dutyType]} \u2014 ${fmtDate(dateStr)}`,
+    by ? `Changed by ${by.full_name} on ${fmtDateTime(row.updated_at)}.` : "",
+  ].filter(Boolean).join("\n");
+  uiAlert(lines, "Manual swap");
+}
+
+/* ---------------- Ctrl/Cmd multi-select ---------------- */
+const SELECTED = new Set();   // "YYYY-MM-DD|duty_type"
+let SWAP_MODE = false;   // tap-to-select (phones/tablets have no Ctrl key)
+function toggleSwapMode() {
+  SWAP_MODE = !SWAP_MODE;
+  const b = document.getElementById("swapModeBtn");
+  b.textContent = SWAP_MODE ? "Stop selecting" : "Select shifts to swap";
+  b.className = SWAP_MODE ? "primary" : "secondary";
+  if (!SWAP_MODE) clearSelection();
+  renderRota();
+}
+function cellClick(e, dateStr, dutyType) {
+  if (!(e.ctrlKey || e.metaKey || SWAP_MODE) && !canEdit()) { showCellInfo(dateStr, dutyType); if (isReadOnlyRole(PROFILE) || !isLeadPlus(PROFILE)) return; return; }
+  if (isReadOnlyRole(PROFILE)) return;   // Technician roles view only
+  if (e.ctrlKey || e.metaKey || SWAP_MODE) {
+    e.preventDefault();
+    const key = `${dateStr}|${dutyType}`;
+    if (SELECTED.has(key)) SELECTED.delete(key); else SELECTED.add(key);
+    e.currentTarget.classList.toggle("sel", SELECTED.has(key));
+    updateSelBar();
+    return;
+  }
+  if (!canEdit()) return;   // locked, or an on-call pharmacist: only select (Ctrl/Cmd or swap mode)
+  if (SELECTED.size) clearSelection();
+  openCellModal(dateStr, dutyType);
+}
+// Overnight on a Sat/Sun/bank holiday also fills that day's onsite slot (done by the database).
+function isOnsiteDay(dateStr) {
+  const d = new Date(dateStr + "T00:00:00");
+  return d.getDay() === 0 || d.getDay() === 6 || BANK_HOLIDAYS.some(h => h.holiday_date === dateStr);
+}
+function updateSelBar() {
+  const bar = document.getElementById("selBar");
+  document.getElementById("selCount").textContent = `${SELECTED.size} shift${SELECTED.size === 1 ? "" : "s"} selected`;
+  const lead = canEdit();
+  document.getElementById("selPerson").style.display = lead ? "" : "none";
+  document.getElementById("selApplyBtn").style.display = lead ? "" : "none";
+  document.getElementById("selSwapBtn").style.display = isOncallPoolMember(PROFILE) ? "" : "none";
+  document.getElementById("selNote").placeholder = lead
+    ? "Reason / message (optional)"
+    : "Message to your colleague (optional)";
+  if (SELECTED.size && lead) {
+    const sel = document.getElementById("selPerson");
+    if (!sel.options.length || sel.dataset.site !== SELECTED_SITE) {
+      sel.innerHTML = poolFor(SELECTED_SITE).map(p => `<option value="${p.id}">${escapeHtml(p.full_name)} (${escapeHtml(p.initials)})</option>`).join("");
+      sel.dataset.site = SELECTED_SITE;
+    }
+  }
+  bar.style.display = SELECTED.size ? "flex" : "none";
+}
+function clearSelection() {
+  SELECTED.clear();
+  document.querySelectorAll(".person-chip.sel").forEach(el => el.classList.remove("sel"));
+  updateSelBar();
+}
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && SELECTED.size) clearSelection(); });
+
+// Request a swap straight from the rota: select your own shift(s) AND one
+// colleague's shift(s), then press Request swap. At least one of the
+// shifts must be your own — you can't broker a swap between two others.
+async function requestSwapFromSelection() {
+  const today = ymd(new Date());
+  const rows = []; let empty = 0;
+  SELECTED.forEach(k => {
+    const [d, duty] = k.split("|");
+    const r = ASSIGNMENTS.find(a => a.shift_date === d && a.duty_type === duty);
+    if (r) rows.push(r); else empty++;
+  });
+  if (empty) { uiAlert("Some of the selected cells are empty. Only shifts that someone is rostered on can be swapped.", "Can't request swap"); return; }
+  if (rows.some(r => r.shift_date < today)) { uiAlert("Shifts in the past can't be swapped. Deselect them and try again.", "Can't request swap"); return; }
+  const busy = rows.filter(r => PENDING_SWAPS[r.id]);
+  if (busy.length) {
+    uiAlert(`${busy.map(r => fmtDate(r.shift_date)).join(", ")} already ha${busy.length === 1 ? "s" : "ve"} a swap request in progress. A date can only be in one swap at a time: cancel that request, or wait for it to be declined, before offering it again.`, "Can't request swap");
+    return;
+  }
+  const mine = rows.filter(r => r.user_id === PROFILE.id);
+  const theirs = rows.filter(r => r.user_id !== PROFILE.id);
+  if (!mine.length) { uiAlert("Select at least one of your own shifts to give away. A swap has to include your own dates.", "Can't request swap"); return; }
+  if (!theirs.length) { uiAlert("Now also select the shift(s) you would like to take from a colleague.", "Can't request swap"); return; }
+  const owners = new Set(theirs.map(r => r.user_id));
+  if (owners.size > 1) { uiAlert("The shifts you want to take must all belong to the same colleague. Request a separate swap for each person.", "Can't request swap"); return; }
+  const other = profileById(theirs[0].user_id);
+  if (!other || !other.active) { uiAlert("That colleague is no longer active.", "Can't request swap"); return; }
+  const list = rs => rs.slice().sort((a, b) => a.shift_date.localeCompare(b.shift_date))
+    .map(r => `${fmtDate(r.shift_date)} (${DUTY_LABEL[r.duty_type] || r.duty_type})`).join(", ");
+  if (!await uiConfirm(`Ask ${other.full_name} to swap?\n\nYou give: ${list(mine)}\nYou take: ${list(theirs)}`)) return;
+  const btn = document.getElementById("selSwapBtn");
+  btn.disabled = true; btn.textContent = "Sending…";
+  try {
+    const { error } = await sb.rpc("request_oncall_swap", {
+      p_counterparty_id: other.id,
+      p_give_assignment_ids: mine.map(r => r.id),
+      p_take_assignment_ids: theirs.map(r => r.id),
+      p_note: document.getElementById("selNote").value.trim() || null,
+    });
+    if (error) throw error;
+    document.getElementById("selNote").value = "";
+    SWAP_MODE = false;
+    const b = document.getElementById("swapModeBtn"); b.textContent = "Select shifts to swap"; b.className = "secondary";
+    clearSelection();
+    AUDIT_LOADED = false;
+    await loadMySwaps();
+    await refreshSwapPickLists();
+    await refreshRota();
+    uiAlert(`Swap request sent to ${other.full_name}. You can track it in the Swaps tab.`, "Swap requested");
+  } catch (err) {
+    uiAlert(err.message || "Could not send the swap request.", "Error");
+  } finally {
+    btn.disabled = false; btn.textContent = "Request swap";
+  }
+}
+
+async function applySelection() {
+  const person = document.getElementById("selPerson").value;
+  const note = document.getElementById("selNote").value.trim() || null;
+  const btn = document.getElementById("selApplyBtn");
+  if (!person) { uiAlert("Pick a person first."); return; }
+  const byDuty = {};
+  SELECTED.forEach(k => { const [d, duty] = k.split("|"); (byDuty[duty] = byDuty[duty] || []).push(d); });
+  const total = SELECTED.size;
+  const p = profileById(person);
+  if (!await uiConfirm(`Assign ${p ? p.full_name : "this person"} to ${total} selected shift${total === 1 ? "" : "s"}? Anyone already on those shifts will be replaced.` +
+    ((byDuty.on_call || []).some(isOnsiteDay) ? " Overnight shifts on Saturdays, Sundays and bank holidays also fill the onsite slot." : ""))) return;
+  btn.disabled = true; btn.textContent = "Assigning…";
+  try {
+    for (const [duty, dates] of Object.entries(byDuty)) {
+      const { error } = await sb.rpc("bulk_set_oncall_assignments", {
+        p_site: SELECTED_SITE, p_duty_type: duty, p_user_id: person,
+        p_dates: dates.sort(), p_note: note, p_highlight_color: null,
+      });
+      if (error) throw error;
+    }
+    document.getElementById("selNote").value = "";
+    clearSelection();
+    await loadAssignments();
+    renderRota();
+    AUDIT_LOADED = false;
+  } catch (err) {
+    uiAlert(err.message || "Could not assign those shifts.", "Error");
+  } finally {
+    btn.disabled = false; btn.textContent = "Assign";
+  }
+}
+
+/* ---------------- audit trail ---------------- */
+let AUDIT = [], AUDIT_LOADED = false, AUDIT_MORE = false;
+const AUDIT_PAGE = 200;
+const AUDIT_CATEGORY = {
+  set_oncall_assignment: "alloc", clear_oncall_assignment: "alloc", bulk_set_oncall_assignments: "alloc", annotate_oncall_assignments: "alloc",
+  request_oncall_swap: "swap", accept_oncall_swap: "swap", decline_oncall_swap: "swap", cancel_oncall_swap: "swap", apply_oncall_swap: "swap",
+  approve_oncall_swap: "swap", reject_oncall_swap: "swap",
+};
+const AUDIT_LABEL = {
+  bulk_set_oncall_assignments: "Multiple shifts allocated", annotate_oncall_assignments: "Shift note updated",
+  request_oncall_swap: "Swap requested", accept_oncall_swap: "Swap accepted", decline_oncall_swap: "Swap declined",
+  cancel_oncall_swap: "Swap cancelled", apply_oncall_swap: "Swap applied", approve_oncall_swap: "Swap approved", reject_oncall_swap: "Swap rejected",
+  set_oncall_bank_holiday: "Bank holiday set", remove_oncall_bank_holiday: "Bank holiday removed",
+  create_oncall_rota_period: "Rota period created", archive_oncall_rota_period: "Rota period archived", reopen_oncall_rota_period: "Rota period reopened",
+  complete_oncall_rota_period: "Rota completed", set_oncall_user_color: "Pharmacist colour changed",
+  set_oncall_eligibility: "On-call pool changed", set_oncall_swap_mode: "Swap approval mode changed",
+};
+function whoFull(id) { const p = profileById(id); return p ? `${p.full_name} (${p.initials})` : "Unknown"; }
+function dutyWord(d) { return DUTY_LABEL[d] || d; }
+function describeAudit(a) {
+  const text = describeAuditCore(a);
+  return /\[after completion\]/.test(a.note || "") && !/after completion/.test(text)
+    ? text + " (edit made after the rota was completed)" : text.replace(/\s*\[after completion\]/, " (edit made after the rota was completed)");
+}
+function describeAuditCore(a) {
+  const b = a.before_state, n = a.after_state;
+  const where = (r) => `${dutyWord(r.duty_type)} ${fmtDate(r.shift_date)} (${SITE_LABEL[r.site] || r.site})`;
+  if (a.action === "set_oncall_assignment" && n) {
+    if (!b) return `${whoFull(n.user_id)} allocated to ${where(n)}.` + (n.note ? ` Note: ${n.note}` : "");
+    if (b.user_id !== n.user_id) {
+      let reason = (n.note || "").trim().replace(/[.\s]+$/, "");
+      if (reason && !/^due to\b/i.test(reason)) reason = "due to " + reason;
+      return `${whoFull(n.user_id)} swapped with ${whoFull(b.user_id)}${reason ? " " + reason : ""}. ${whoFull(n.user_id)} now covering ${where(n)}.`;
+    }
+    return `Note updated on ${where(n)} (${whoFull(n.user_id)})` + (n.note ? `: ${n.note}` : " (note removed).");
+  }
+  if (a.action === "clear_oncall_assignment" && b) return `${whoFull(b.user_id)} removed from ${where(b)}.`;
+  const label = AUDIT_LABEL[a.action] || a.action;
+  let extra = a.note || "";
+  if (a.action === "bulk_set_oncall_assignments") extra = `${whoFull(a.target_user_id)} \u2014 ${extra}`;
+  else if (a.target_user_id && /swap/.test(a.action)) extra = `with ${whoFull(a.target_user_id)}${extra ? " \u2014 " + extra : ""}`;
+  return `${label}${extra ? ": " + extra : ""}`;
+}
+async function loadAudit(reset) {
+  const msg = document.getElementById("auditMsg");
+  msg.innerHTML = "";
+  const before = (!reset && AUDIT.length) ? AUDIT[AUDIT.length - 1].created_at : null;
+  const { data, error } = await sb.rpc("get_oncall_audit", { p_limit: AUDIT_PAGE, p_before: before });
+  if (error) { showMsg(msg, error.message, "error"); return; }
+  const rows = data || [];
+  AUDIT = reset ? rows : AUDIT.concat(rows);
+  AUDIT_MORE = rows.length === AUDIT_PAGE;
+  AUDIT_LOADED = true;
+  renderAudit();
+}
+const AUDIT_STYLE = {
+  request_oncall_swap:["swap","\u21C4","Swap requested","wait"], accept_oncall_swap:["swap","\u2713","Swap accepted","good"],
+  decline_oncall_swap:["swap","\u2715","Swap declined","bad"], cancel_oncall_swap:["swap","\u2715","Swap cancelled","bad"],
+  apply_oncall_swap:["swap","\u21C4","Swap applied","good"], approve_oncall_swap:["swap","\u2713","Swap approved","good"],
+  reject_oncall_swap:["swap","\u2715","Swap rejected","bad"],
+  set_oncall_assignment:["alloc","+","Shift allocated"], clear_oncall_assignment:["alloc","\u2212","Shift removed","bad"],
+  bulk_set_oncall_assignments:["alloc","+","Multiple shifts allocated"], annotate_oncall_assignments:["alloc","\u270E","Shift note updated"],
+};
+const AUDIT_SWAP_ROLE = {
+  request_oncall_swap:["Requested by","Asked to swap with"], accept_oncall_swap:["Accepted by","Swap requested by"],
+  decline_oncall_swap:["Declined by","Swap requested by"], cancel_oncall_swap:["Cancelled by","Swap with"],
+  approve_oncall_swap:["Approved by","Swap between"], reject_oncall_swap:["Rejected by","Swap between"],
+  apply_oncall_swap:["Applied by","Swap with"],
+};
+function auditShiftHtml(r) {
+  return `${escapeHtml(dutyWord(r.duty_type))}<br>${escapeHtml(fmtDate(r.shift_date))} \u00B7 ${escapeHtml(SITE_LABEL[r.site] || r.site)}`;
+}
+function auditEntry(a) {
+  const b = a.before_state, n = a.after_state;
+  const st = AUDIT_STYLE[a.action];
+  let cat = AUDIT_CATEGORY[a.action] || "setup", ico = "\u2699", title = AUDIT_LABEL[a.action] || a.action, tone = "", body = "";
+  if (st) { cat = st[0]; ico = st[1]; title = st[2]; tone = st[3] || ""; }
+  const after = /\[after completion\]/.test(a.note || "");
+  const reasonOf = (x) => { let r = (x || "").replace(/\s*\[after completion\]/, "").trim().replace(/[.\s]+$/, ""); return r; };
+  if (a.action === "set_oncall_assignment" && n) {
+    if (b && b.user_id !== n.user_id) {
+      title = "Manual swap"; ico = "\u21C4"; cat = "swap"; tone = "";
+      const reason = reasonOf(n.note);
+      body = `<div class="aud-swap">
+        <div class="aud-side"><em>Was covering</em><b>${escapeHtml(whoFull(b.user_id))}</b><span>${auditShiftHtml(n)}</span></div>
+        <div class="aud-arrow">\u2192</div>
+        <div class="aud-side"><em>Now covering</em><b>${escapeHtml(whoFull(n.user_id))}</b><span>${auditShiftHtml(n)}</span></div></div>`
+        + (reason ? `<div class="aud-reason"><strong>Reason:</strong> ${escapeHtml(reason)}</div>` : "");
+    } else if (!b) {
+      body = `<div class="aud-reason"><b>${escapeHtml(whoFull(n.user_id))}</b> allocated to ${auditShiftHtml(n).replace("<br>", " \u00B7 ")}.</div>` + (n.note ? `<div class="aud-reason"><strong>Note:</strong> ${escapeHtml(reasonOf(n.note))}</div>` : "");
+    } else {
+      title = "Shift note updated";
+      body = `<div class="aud-reason"><b>${escapeHtml(whoFull(n.user_id))}</b> \u2014 ${auditShiftHtml(n).replace("<br>", " \u00B7 ")}</div><div class="aud-reason">${n.note ? "<strong>Note:</strong> " + escapeHtml(reasonOf(n.note)) : "Note removed."}</div>`;
+    }
+  } else if (a.action === "clear_oncall_assignment" && b) {
+    body = `<div class="aud-reason"><b>${escapeHtml(whoFull(b.user_id))}</b> removed from ${auditShiftHtml(b).replace("<br>", " \u00B7 ")}.</div>`;
+  } else if (cat === "swap") {
+    const note = reasonOf(a.note);
+    body = `<div class="aud-swap"><div class="aud-side"><em>${AUDIT_SWAP_ROLE[a.action][0]}</em><b>${escapeHtml(whoFull(a.actor_id))}</b></div>`
+      + (a.target_user_id ? `<div class="aud-arrow">\u21C4</div><div class="aud-side"><em>${AUDIT_SWAP_ROLE[a.action][1]}</em><b>${escapeHtml(whoFull(a.target_user_id))}</b></div>` : "")
+      + `</div>` + (note ? `<div class="aud-reason">${escapeHtml(note)}</div>` : "");
+  } else if (a.action === "bulk_set_oncall_assignments") {
+    body = `<div class="aud-reason"><b>${escapeHtml(whoFull(a.target_user_id))}</b> \u2014 ${escapeHtml(a.note || "")}</div>`;
+  } else {
+    const txt = describeAuditCore(a), pre = (AUDIT_LABEL[a.action] || a.action) + ": ";
+    body = txt.startsWith(pre) ? `<div class="aud-reason">${escapeHtml(txt.slice(pre.length))}</div>` : "";
+  }
+  const badge = after ? `<span class="aud-badge" style="--ac:#b45309">Edited after rota completed</span>` : "";
+  return `<div class="aud-item ${cat} ${tone}"><div class="aud-ico">${ico}</div><div class="aud-body">
+    <div class="aud-top"><span class="aud-title">${escapeHtml(title)}</span>${badge}<span class="aud-time">${escapeHtml(fmtDateTime(a.created_at))}</span></div>
+    ${body}<div class="aud-by">By ${escapeHtml(whoFull(a.actor_id))}</div></div></div>`;
+}
+function renderAudit() {
+  const f = document.getElementById("auditFilter").value;
+  const tbl = f === "table";
+  document.getElementById("auditSwaps").style.display = tbl ? "" : "none";
+  document.getElementById("auditRows").style.display = tbl ? "none" : "";
+  if (tbl) {
+    document.getElementById("auditEmpty").style.display = "none"; document.getElementById("auditMoreBtn").style.display = "none";
+    document.querySelectorAll("#auditChips .aud-chip[data-f]").forEach(c => c.classList.toggle("on", c.dataset.f === f));
+    if (!document.getElementById("auditSwaps").dataset.done) { document.getElementById("auditSwaps").dataset.done = "1"; OncallSwaps.mount(document.getElementById("auditSwaps"), PROFILES); }
+    return;
+  }
+  const rows = AUDIT.filter(a => !f || (AUDIT_CATEGORY[a.action] || "setup") === f);
+  document.getElementById("auditEmpty").style.display = rows.length ? "none" : "";
+  let lastDay = "", html = "";
+  rows.forEach(a => {
+    const day = String(a.created_at).slice(0, 10);
+    if (day !== lastDay) { lastDay = day; html += `<div class="aud-day">${escapeHtml(fmtDate(day))}</div>`; }
+    html += auditEntry(a);
+  });
+  document.getElementById("auditRows").innerHTML = html;
+  document.querySelectorAll("#auditChips .aud-chip[data-f]").forEach(c => c.classList.toggle("on", c.dataset.f === f));
+  document.getElementById("auditMoreBtn").style.display = AUDIT_MORE ? "" : "none";
+}
+document.getElementById("auditChips").addEventListener("click", e => {
+  const c = e.target.closest(".aud-chip[data-f]"); if (!c) return;
+  document.getElementById("auditFilter").value = c.dataset.f; renderAudit();
+});
+
+/* ---------------- single-cell assign/clear/annotate ---------------- */
+let CELL_DATE = null, CELL_DUTY = null;
+function openCellModal(dateStr, dutyType) {
+  CELL_DATE = dateStr; CELL_DUTY = dutyType;
+  const existing = ASSIGNMENTS.find(a => a.shift_date === dateStr && a.duty_type === dutyType);
+  document.getElementById("cellMsg").innerHTML = "";
+  document.getElementById("cellModalTitle").textContent = DUTY_LABEL[dutyType];
+  document.getElementById("cellModalSub").textContent = `${SITE_LABEL[SELECTED_SITE]} — ${fmtDate(dateStr)}` +
+    (dutyType === "on_call" && isOnsiteDay(dateStr) ? " — this person will also be put in the Onsite slot (if it is empty or held by the person being replaced)." : "");
+
+  const sel = document.getElementById("cellPerson");
+  const options = poolFor(SELECTED_SITE);
+  sel.innerHTML = `<option value="">— unassigned —</option>` + options
+    .map(p => `<option value="${p.id}">${escapeHtml(p.full_name)} (${escapeHtml(p.initials)})</option>`).join("");
+  sel.value = existing ? existing.user_id : "";
+
+  document.getElementById("cellNote").value = existing ? (existing.note || "") : "";
+  document.getElementById("cellClearBtn").style.display = existing ? "" : "none";
+  document.getElementById("cellModalSub").textContent += existing && existing.replaced_user_id ? ` \u2014 ${swapSentence(existing)}` : "";
+
+  document.getElementById("cellOverlay").style.display = "flex";
+}
+function closeCellModal() { document.getElementById("cellOverlay").style.display = "none"; }
+
+document.getElementById("cellForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const msg = document.getElementById("cellMsg");
+  const btn = document.getElementById("cellSaveBtn");
+  const personId = document.getElementById("cellPerson").value;
+  if (!personId) { showMsg(msg, "Pick a person, or use Clear to remove this shift.", "error"); return; }
+  const note = document.getElementById("cellNote").value.trim() || null;
+  const color = null;
+  btn.disabled = true; btn.textContent = "Saving…";
+  try {
+    const { error } = await sb.rpc("set_oncall_assignment", {
+      p_site: SELECTED_SITE, p_shift_date: CELL_DATE, p_duty_type: CELL_DUTY,
+      p_user_id: personId, p_note: note, p_highlight_color: color,
+    });
+    if (error) throw error;
+    closeCellModal();
+    AUDIT_LOADED = false;
+    await loadAssignments();
+    renderRota();
+  } catch (err) {
+    showMsg(msg, err.message, "error");
+  } finally {
+    btn.disabled = false; btn.textContent = "Save";
+  }
+});
+
+async function clearCell() {
+  const msg = document.getElementById("cellMsg");
+  if (!await uiConfirm("Clear this shift?")) return;
+  try {
+    const { error } = await sb.rpc("clear_oncall_assignment", { p_site: SELECTED_SITE, p_shift_date: CELL_DATE, p_duty_type: CELL_DUTY });
+    if (error) throw error;
+    closeCellModal();
+    AUDIT_LOADED = false;
+    await loadAssignments();
+    renderRota();
+  } catch (err) { showMsg(msg, err.message, "error"); }
+}
+
+/* ---------------- Build rota panel (Lead Pharmacist and above) ---------------- */
+function toggleBuildPanel() {
+  const wrap = document.getElementById("buildPanel");
+  const nowOpen = wrap.style.display === "none";
+  wrap.style.display = nowOpen ? "" : "none";
+  document.getElementById("buildToggleIcon").innerHTML = nowOpen ? "&#9650;" : "&#9660;";
+  document.getElementById("buildToggleBtn").setAttribute("aria-expanded", nowOpen ? "true" : "false");
+  if (nowOpen) { fillBuildPersonOptions(); renderColourRows(); updateCompleteUi(); }
+}
+
+function fillBuildPersonOptions() {
+  const sel = document.getElementById("buildPerson");
+  if (!sel) return;
+  const prev = sel.value;
+  sel.innerHTML = poolFor(SELECTED_SITE).map(p => `<option value="${p.id}">${escapeHtml(p.full_name)} (${escapeHtml(p.initials)})</option>`).join("");
+  if (prev && poolFor(SELECTED_SITE).some(p => p.id === prev)) sel.value = prev;
+}
+
+/* ---- pharmacist colours ---- */
+function renderColourRows() {
+  const wrap = document.getElementById("colourRows");
+  if (!wrap) return;
+  const pool = poolFor(SELECTED_SITE);
+  wrap.innerHTML = pool.length ? pool.map(p => `
+    <label class="colour-row" style="margin:0;font-weight:400;">
+      <input type="color" data-uid="${p.id}" value="${escapeHtml(colorFor(p))}" aria-label="Colour for ${escapeHtml(p.full_name)}">
+      ${escapeHtml(p.full_name)} (${escapeHtml(p.initials)})
+    </label>`).join("") : `<span class="small">Nobody is in this site's on-call pool yet.</span>`;
+  wrap.querySelectorAll("input[type=color]").forEach(inp => inp.addEventListener("change", onColourChange));
+}
+async function onColourChange(e) {
+  const id = e.target.dataset.uid, color = e.target.value;
+  const msg = document.getElementById("buildMsg");
+  try {
+    const { error } = await sb.rpc("set_oncall_user_color", { p_user_id: id, p_color: color });
+    if (error) throw error;
+    const p = profileById(id); if (p) p.oncall_color = color.toLowerCase();
+    AUDIT_LOADED = false;
+    renderLegend(); renderRota();
+  } catch (err) {
+    showMsg(msg, err.message || "Could not save that colour.", "error");
+    renderColourRows();
+  }
+}
+
+/* ---- quick build: pharmacist + pasted DD/MM/YYYY dates ---- */
+// Returns { dates: ["YYYY-MM-DD", ...] (unique, sorted), bad: ["text", ...] }
+function parseUkDates(text) {
+  const out = new Set(), bad = [];
+  String(text || "").split(/[\s,;]+/).filter(Boolean).forEach(tok => {
+    const m = /^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4})$/.exec(tok);
+    if (!m) { bad.push(tok); return; }
+    const d = +m[1], mo = +m[2], y = +m[3];
+    const dt = new Date(y, mo - 1, d);
+    if (dt.getFullYear() !== y || dt.getMonth() !== mo - 1 || dt.getDate() !== d) { bad.push(tok); return; }
+    out.add(ymd(dt));
+  });
+  return { dates: Array.from(out).sort(), bad };
+}
+document.getElementById("buildDates").addEventListener("input", () => {
+  const r = parseUkDates(document.getElementById("buildDates").value);
+  document.getElementById("buildDatesCount").textContent =
+    `${r.dates.length} date${r.dates.length === 1 ? "" : "s"} recognised` + (r.bad.length ? ` — ${r.bad.length} not understood` : "");
+});
+
+document.getElementById("buildForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const msg = document.getElementById("buildMsg");
+  const btn = document.getElementById("buildSubmitBtn");
+  const person = document.getElementById("buildPerson").value;
+  const note = document.getElementById("buildNote").value.trim() || null;
+  msg.innerHTML = "";
+  if (!SELECTED_PERIOD) { showMsg(msg, "Create or choose a rota period first.", "error"); return; }
+  if (SELECTED_PERIOD.status === "archived") { showMsg(msg, "This rota period is archived. Reopen it to make changes.", "error"); return; }
+  if (!person) { showMsg(msg, "Pick a pharmacist.", "error"); return; }
+  const parsed = parseUkDates(document.getElementById("buildDates").value);
+  if (parsed.bad.length) { showMsg(msg, `These aren’t valid DD/MM/YYYY dates: ${parsed.bad.slice(0, 8).join(", ")}${parsed.bad.length > 8 ? "…" : ""}. Nothing was changed.`, "error"); return; }
+  if (!parsed.dates.length) { showMsg(msg, "Paste at least one date, e.g. 04/01/2027.", "error"); return; }
+  const outside = parsed.dates.filter(d => d < SELECTED_PERIOD.start_date || d > SELECTED_PERIOD.end_date);
+  if (outside.length) {
+    showMsg(msg, `${outside.length} date${outside.length === 1 ? " is" : "s are"} outside the ${SELECTED_PERIOD.label} rota period (${outside.slice(0, 5).map(fmtDate).join(", ")}${outside.length > 5 ? "…" : ""}). Nothing was changed — remove ${outside.length === 1 ? "it" : "them"} and try again.`, "error");
+    return;
+  }
+  const p = profileById(person);
+  if (!await uiConfirm(`Put ${p ? p.full_name : "this pharmacist"} on ${parsed.dates.length} date${parsed.dates.length === 1 ? "" : "s"} at ${SITE_LABEL[SELECTED_SITE]}? Anyone already on those slots will be replaced.`)) return;
+  btn.disabled = true; btn.textContent = "Filling…";
+  try {
+    const { error } = await sb.rpc("bulk_set_oncall_assignments", {
+      p_site: SELECTED_SITE, p_duty_type: "on_call", p_user_id: person,
+      p_dates: parsed.dates, p_note: note, p_highlight_color: null, p_fill_onsite: true,
+    });
+    if (error) throw error;
+    const auto = parsed.dates.filter(isOnsiteDay).length;
+    showMsg(msg, `Filled ${parsed.dates.length} date${parsed.dates.length === 1 ? "" : "s"} for ${p ? p.full_name : "the pharmacist"}` +
+      (auto ? `; the onsite slot was also filled on ${auto} weekend/bank-holiday date${auto === 1 ? "" : "s"}.` : "."), "ok");
+    document.getElementById("buildDates").value = "";
+    document.getElementById("buildDates").dispatchEvent(new Event("input"));
+    AUDIT_LOADED = false;
+    await loadAssignments();
+    renderRota();
+  } catch (err) {
+    showMsg(msg, err.message, "error");
+  } finally {
+    btn.disabled = false; btn.textContent = "Fill dates";
+  }
+});
+
+/* ---- complete rota ---- */
+function updateCompleteUi() {
+  const btn = document.getElementById("completeBtn"), hint = document.getElementById("completeHint");
+  if (!btn || !hint) return;
+  if (!SELECTED_PERIOD) { btn.style.display = "none"; hint.textContent = "Choose or create a rota period first."; return; }
+  if (SELECTED_PERIOD.completed_at) {
+    btn.style.display = "none";
+    hint.textContent = `This rota was marked complete on ${fmtDate(String(SELECTED_PERIOD.completed_at).slice(0, 10))}. Any change to it from now on is recorded in the Audit Trail.`;
+  } else {
+    btn.style.display = "";
+    hint.textContent = "While the rota is a draft, changes are not individually logged. When you have finished building it, press Complete rota — after that, every edit is listed in the Audit Trail.";
+  }
+}
+async function completeRota() {
+  if (!SELECTED_PERIOD || SELECTED_PERIOD.completed_at) return;
+  if (!await uiConfirm(`Mark the ${SELECTED_PERIOD.label} rota as complete? You can still edit it afterwards, but every change will be listed in the Audit Trail.`)) return;
+  const msg = document.getElementById("buildMsg");
+  try {
+    const { error } = await sb.rpc("complete_oncall_rota_period", { p_period_id: SELECTED_PERIOD.id });
+    if (error) throw error;
+    AUDIT_LOADED = false;
+    await loadPeriods();
+    await loadAssignments();
+    renderRota();
+    showMsg(msg, "Rota marked as complete. Further edits will appear in the Audit Trail.", "ok");
+  } catch (err) { showMsg(msg, err.message || "Could not complete the rota.", "error"); }
+}
+
+/* ---------------- my on-call dates ---------------- */
+async function loadMyDates() {
+  const msg = document.getElementById("myDatesMsg");
+  const today = ymd(new Date());
+  const { data, error } = await sb.from("oncall_assignments").select("*")
+    .eq("user_id", PROFILE.id).gte("shift_date", today).order("shift_date");
+  if (error) { showMsg(msg, error.message, "error"); return; }
+  const rows = data || [];
+  const tbody = document.getElementById("myDatesRows");
+  document.getElementById("myDatesEmpty").style.display = rows.length ? "none" : "";
+  tbody.innerHTML = rows.map(a => `
+    <tr>
+      <td>${fmtDate(a.shift_date)}</td>
+      <td>${escapeHtml(SITE_LABEL[a.site] || a.site)}</td>
+      <td>${escapeHtml(DUTY_LABEL[a.duty_type] || a.duty_type)}</td>
+      <td class="small">${escapeHtml(a.note || "")}</td>
+    </tr>`).join("");
+}
+
+/* ---------------- swaps ---------------- */
+function myPoolSites() {
+  const sites = [];
+  if (PROFILE.oncall_worthing) sites.push("worthing");
+  if (PROFILE.oncall_st_richards) sites.push("st_richards");
+  return sites;
+}
+
+async function setupSwapsTab() {
+  await populateCounterpartySelect();
+  document.getElementById("swapCounterparty").addEventListener("change", refreshSwapPickLists);
+  await refreshSwapPickLists();
+  await loadMySwaps();
+}
+
+async function populateCounterpartySelect() {
+  const sel = document.getElementById("swapCounterparty");
+  const sites = myPoolSites();
+  const peers = PROFILES.filter(p => p.active && p.id !== PROFILE.id &&
+    sites.some(s => p[s === "worthing" ? "oncall_worthing" : "oncall_st_richards"]));
+  sel.innerHTML = peers.map(p => `<option value="${p.id}">${escapeHtml(p.full_name)} (${escapeHtml(p.initials)})</option>`).join("");
+}
+
+async function refreshSwapPickLists() {
+  const counterpartyId = document.getElementById("swapCounterparty").value;
+  const today = ymd(new Date());
+
+  const { data: mine } = await sb.from("oncall_assignments").select("*")
+    .eq("user_id", PROFILE.id).gte("shift_date", today).order("shift_date");
+  document.getElementById("swapGiveList").innerHTML = (mine || []).map(a => `
+    <label${PENDING_SWAPS[a.id] ? ' style="opacity:.55" title="A swap request is already in progress for this date"' : ""}><input type="checkbox" class="give-pick" value="${a.id}"${PENDING_SWAPS[a.id] ? " disabled" : ""}>
+      ${fmtDate(a.shift_date)} &mdash; ${escapeHtml(SITE_LABEL[a.site] || a.site)} &mdash; ${escapeHtml(DUTY_LABEL[a.duty_type] || a.duty_type)}${PENDING_SWAPS[a.id] ? " <em>(swap in progress)</em>" : ""}
+    </label>`).join("") || `<p class="small">You have no upcoming shifts to offer.</p>`;
+
+  if (!counterpartyId) {
+    document.getElementById("swapTakeList").innerHTML = `<p class="small">Pick who you're swapping with first.</p>`;
+    return;
+  }
+  const { data: theirs } = await sb.from("oncall_assignments").select("*")
+    .eq("user_id", counterpartyId).gte("shift_date", today).order("shift_date");
+  document.getElementById("swapTakeList").innerHTML = (theirs || []).map(a => `
+    <label${PENDING_SWAPS[a.id] ? ' style="opacity:.55" title="A swap request is already in progress for this date"' : ""}><input type="checkbox" class="take-pick" value="${a.id}"${PENDING_SWAPS[a.id] ? " disabled" : ""}>
+      ${fmtDate(a.shift_date)} &mdash; ${escapeHtml(SITE_LABEL[a.site] || a.site)} &mdash; ${escapeHtml(DUTY_LABEL[a.duty_type] || a.duty_type)}${PENDING_SWAPS[a.id] ? " <em>(swap in progress)</em>" : ""}
+    </label>`).join("") || `<p class="small">They have no upcoming shifts.</p>`;
+}
+
+document.getElementById("swapReqForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const msg = document.getElementById("swapReqMsg");
+  const btn = document.getElementById("swapReqBtn");
+  const counterpartyId = document.getElementById("swapCounterparty").value;
+  const giveIds = Array.from(document.querySelectorAll(".give-pick:checked")).map(el => el.value);
+  const takeIds = Array.from(document.querySelectorAll(".take-pick:checked")).map(el => el.value);
+  if (!counterpartyId) { showMsg(msg, "Pick who you're swapping with.", "error"); return; }
+  if (!giveIds.length) { showMsg(msg, "Pick at least one of your own shifts to offer.", "error"); return; }
+  if (!takeIds.length) { showMsg(msg, "Pick at least one of their shifts to take.", "error"); return; }
+
+  btn.disabled = true; btn.textContent = "Sending…";
+  try {
+    const { error } = await sb.rpc("request_oncall_swap", {
+      p_counterparty_id: counterpartyId,
+      p_give_assignment_ids: giveIds,
+      p_take_assignment_ids: takeIds,
+      p_note: document.getElementById("swapNote").value.trim() || null,
+    });
+    if (error) throw error;
+    showMsg(msg, "Swap request sent.", "ok");
+    document.getElementById("swapReqForm").reset();
+    await refreshRota();
+    await refreshSwapPickLists();
+    await loadMySwaps();
+  } catch (err) {
+    showMsg(msg, err.message, "error");
+  } finally {
+    btn.disabled = false; btn.textContent = "Send swap request";
+  }
+});
+
+async function loadMySwaps() {
+  const msg = document.getElementById("mySwapsMsg");
+  const { data, error } = await sb.from("oncall_swap_requests").select("*, oncall_swap_items(*)")
+    .or(`requested_by.eq.${PROFILE.id},counterparty_id.eq.${PROFILE.id}`)
+    .order("created_at", { ascending: false });
+  if (error) { showMsg(msg, error.message, "error"); return; }
+  MY_SWAPS = data || [];
+  renderMySwaps();
+}
+
+async function assignmentSummary(items, direction) {
+  const ids = items.filter(i => i.direction === direction).map(i => i.assignment_id);
+  if (!ids.length) return "—";
+  const { data } = await sb.from("oncall_assignments").select("shift_date, duty_type").in("id", ids);
+  return (data || []).map(a => `${fmtDate(a.shift_date)} (${DUTY_LABEL[a.duty_type] || a.duty_type})`).join(", ") || "—";
+}
+
+let INBOX_TAB = "in";
+function swapBucket(r) {
+  const isRequester = r.requested_by === PROFILE.id;
+  if (r.status === "pending") return isRequester ? "out" : "in";
+  if (r.status === "awaiting_approval") return "out";
+  return "done";
+}
+function swapShiftsHtml(list) {
+  if (!list.length) return '<div class="sw-shift" style="color:var(--text-muted);">Nothing in return</div>';
+  return list.map(a => `<div class="sw-shift"><b>${escapeHtml(fmtDate(a.shift_date))}</b><span class="sw-tag">${escapeHtml(DUTY_LABEL[a.duty_type] || a.duty_type)}</span><span class="sw-tag site">${escapeHtml(SITE_LABEL[a.site] || a.site || "")}</span></div>`).join("");
+}
+async function renderMySwaps() {
+  const ids = [];
+  MY_SWAPS.forEach(r => (r.oncall_swap_items || []).forEach(i => ids.push(i.assignment_id)));
+  const byId = {};
+  if (ids.length) {
+    const { data } = await sb.from("oncall_assignments").select("id, shift_date, duty_type, site").in("id", ids);
+    (data || []).forEach(a => { byId[a.id] = a; });
+  }
+  const count = { in: 0, out: 0, done: 0 };
+  MY_SWAPS.forEach(r => { count[swapBucket(r)]++; });
+  const tabs = [["in", "Incoming"], ["out", "Outgoing"], ["done", "Completed"]];
+  document.getElementById("inboxTabs").innerHTML = tabs.map(([k, label]) =>
+    `<button type="button" class="inbox-tab" role="tab" aria-selected="${INBOX_TAB === k}" onclick="setInboxTab('${k}')">${label}${k === "in" && count.in ? `<span class="n">${count.in}</span>` : ""}</button>`).join("");
+  const list = MY_SWAPS.filter(r => swapBucket(r) === INBOX_TAB);
+  const empty = { in: "No requests waiting for you.", out: "You have no open requests.", done: "No completed swaps yet." }[INBOX_TAB];
+  document.getElementById("mySwapsList").innerHTML = list.length ? list.map(r => {
+    const isRequester = r.requested_by === PROFILE.id;
+    const other = profileById(isRequester ? r.counterparty_id : r.requested_by);
+    const name = other ? other.full_name : "Someone";
+    const first = name.split(" ")[0];
+    const mine = (r.oncall_swap_items || []).filter(i => i.direction === (isRequester ? "from_requester" : "from_counterparty")).map(i => byId[i.assignment_id]).filter(Boolean);
+    const theirs = (r.oncall_swap_items || []).filter(i => i.direction === (isRequester ? "from_counterparty" : "from_requester")).map(i => byId[i.assignment_id]).filter(Boolean);
+    const incoming = r.status === "pending" && !isRequester;
+    let badge;
+    if (incoming) badge = '<span class="badge" style="background:#c2185b;">Needs your reply</span>';
+    else if (r.status === "pending") badge = `<span class="badge pending">Waiting for ${escapeHtml(first)}</span>`;
+    else badge = swapStatusBadge(r.status);
+    const title = r.status === "pending" && !isRequester ? `${escapeHtml(first)} has asked you to swap` : isRequester ? `You asked ${escapeHtml(first)}` : `Swap with ${escapeHtml(first)}`;
+    let actions = "";
+    if (incoming) actions = `<button class="danger" onclick="openRespondModal('${r.id}', false)">Decline</button><button class="primary" onclick="openRespondModal('${r.id}', true)">Accept</button>`;
+    else if (r.status === "pending" && isRequester) actions = `<button class="danger" onclick="cancelSwap('${r.id}')">Cancel request</button>`;
+    const when = new Date(r.created_at).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+    const noteHtml = r.note ? `<div class="small">${escapeHtml(r.note)}</div>` : "";
+    const reviewHtml = r.review_note ? `<div class="small">Lead note: ${escapeHtml(r.review_note)}</div>` : "";
+    return `<div class="sw-card${incoming ? " need" : ""}"><div class="sw-top"><span class="sw-who">${title}</span>${badge}</div>
+      <div class="sw-trade"><div class="sw-side"><small>${incoming ? escapeHtml(first) + " gives you" : "You give"}</small>${swapShiftsHtml(incoming ? theirs : mine)}</div><div class="sw-arrow" aria-hidden="true">&#8644;</div><div class="sw-side"><small>${incoming ? "You give " + escapeHtml(first) : escapeHtml(first) + " gives you"}</small>${swapShiftsHtml(incoming ? mine : theirs)}</div></div>
+      ${noteHtml}${reviewHtml}
+      <div class="sw-top"><span class="small">Sent ${when}</span><div style="display:flex;gap:8px;flex-wrap:wrap;">${actions}</div></div></div>`;
+  }).join("") : `<div class="sw-empty">${empty}</div>`;
+}
+function setInboxTab(k) { INBOX_TAB = k; renderMySwaps(); }
+
+function swapStatusBadge(status) {
+  const map = { pending: "pending", awaiting_approval: "pending", completed: "approved", declined: "rejected", cancelled: "rejected", rejected: "rejected" };
+  const label = { pending: "Pending", awaiting_approval: "Awaiting approval", completed: "Completed", declined: "Declined", cancelled: "Cancelled", rejected: "Rejected" };
+  return `<span class="badge ${map[status] || "pending"}">${label[status] || status}</span>`;
+}
+
+let RESPOND_REQUEST_ID = null, RESPOND_ACCEPT = null;
+function openRespondModal(requestId, accept) {
+  RESPOND_REQUEST_ID = requestId; RESPOND_ACCEPT = accept;
+  document.getElementById("respondMsg").innerHTML = "";
+  document.getElementById("respondNote").value = "";
+  document.getElementById("respondTitle").textContent = accept ? "Accept swap" : "Decline swap";
+  document.getElementById("respondSub").textContent = accept
+    ? "This confirms you're happy with the shifts listed. Depending on this site's settings it may still need a Lead Pharmacist/Clinical Team Lead to approve."
+    : "The other person will be able to see this was declined.";
+  document.getElementById("respondSaveBtn").textContent = accept ? "Accept" : "Decline";
+  document.getElementById("respondOverlay").style.display = "flex";
+}
+function closeRespondModal() { document.getElementById("respondOverlay").style.display = "none"; }
+
+document.getElementById("respondForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const msg = document.getElementById("respondMsg");
+  const btn = document.getElementById("respondSaveBtn");
+  btn.disabled = true;
+  try {
+    const { error } = await sb.rpc("respond_oncall_swap", {
+      p_request_id: RESPOND_REQUEST_ID, p_accept: RESPOND_ACCEPT,
+      p_note: document.getElementById("respondNote").value.trim() || null,
+    });
+    if (error) throw error;
+    closeRespondModal();
+    await loadMySwaps();
+    await loadAssignments(); renderRota();
+    if (isOncallPoolMember(PROFILE)) await loadMyDates();
+  } catch (err) {
+    showMsg(msg, err.message, "error");
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+async function cancelSwap(requestId) {
+  if (!await uiConfirm("Cancel this swap request?")) return;
+  try {
+    const { error } = await sb.rpc("cancel_oncall_swap", { p_request_id: requestId });
+    if (error) throw error;
+    await loadMySwaps();
+    await refreshRota();
+    await refreshSwapPickLists();
+  } catch (err) { showMsg(document.getElementById("mySwapsMsg"), err.message, "error"); }
+}
+
+/* ---------------- swap approvals (Lead Pharmacist+) ---------------- */
+async function loadApprovals() {
+  const msg = document.getElementById("approvalsMsg");
+  const { data, error } = await sb.from("oncall_swap_requests").select("*, oncall_swap_items(*)")
+    .eq("status", "awaiting_approval").order("created_at");
+  if (error) { showMsg(msg, error.message, "error"); return; }
+  APPROVAL_QUEUE = data || [];
+  await renderApprovals();
+}
+
+async function renderApprovals() {
+  const tbody = document.getElementById("approvalsRows");
+  document.getElementById("approvalsEmpty").style.display = APPROVAL_QUEUE.length ? "none" : "";
+  const rowsHtml = await Promise.all(APPROVAL_QUEUE.map(async (r) => {
+    const from = profileById(r.requested_by), to = profileById(r.counterparty_id);
+    const offered = await assignmentSummary(r.oncall_swap_items, "from_requester");
+    const requested = await assignmentSummary(r.oncall_swap_items, "from_counterparty");
+    return `<tr>
+      <td>${escapeHtml(SITE_LABEL[r.site] || r.site)}</td>
+      <td>${escapeHtml(from ? `${from.full_name} (${from.initials})` : "—")}</td>
+      <td>${escapeHtml(to ? `${to.full_name} (${to.initials})` : "—")}</td>
+      <td class="small">${offered}</td>
+      <td class="small">${requested}</td>
+      <td class="small">${escapeHtml(r.note || "")}</td>
+      <td style="white-space:nowrap;">
+        <button class="secondary" onclick="reviewSwap('${r.id}', true)">Approve</button>
+        <button class="danger" onclick="reviewSwap('${r.id}', false)">Reject</button>
+      </td>
+    </tr>`;
+  }));
+  tbody.innerHTML = rowsHtml.join("");
+}
+
+async function reviewSwap(requestId, approve) {
+  const msg = document.getElementById("approvalsMsg");
+  if (!await uiConfirm(approve ? "Approve this swap? It will apply immediately." : "Reject this swap?")) return;
+  try {
+    const { error } = await sb.rpc("review_oncall_swap", { p_request_id: requestId, p_approve: approve });
+    if (error) throw error;
+    await loadApprovals();
+    await loadAssignments(); renderRota();
+  } catch (err) { showMsg(msg, err.message, "error"); }
+}
+</script>
+</body>
+</html>
