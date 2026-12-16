@@ -309,8 +309,8 @@ function LoginScene(host, canvas) {
     echo: g => { g.stroke(P("M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.5-4.6A8 8 0 1 1 21 12z")); g.stroke(P("M8.5 11h7M8.5 14.5h4")); }
   };
   const TILES = [
-    ["Leave Manager", "Leave, TOIL and study leave for both sites.", "leave"],
-    ["Huddle Board", "Pinned notices and updates for both sites.", "huddle"],
+    ["Leave Manager", "Leave, TOIL and study leave for your sites.", "leave"],
+    ["Huddle Board", "Pinned notices and updates for your sites.", "huddle"],
     ["Quick Links", "One-click shortcuts to the systems you use daily.", "links"],
     ["On-Call Rota", "On-call cover for each site and swap requests.", "oncall"],
     ["Task Manager", "Private, daily and set tasks on lists and a calendar.", "tasks"],
@@ -332,21 +332,21 @@ function LoginScene(host, canvas) {
   const shc = document.createElement("canvas"); shc.width = shc.height = 128; { const g = shc.getContext("2d"), gr2 = g.createRadialGradient(64, 64, 8, 64, 64, 64); gr2.addColorStop(0, "rgba(26,39,68,.30)"); gr2.addColorStop(1, "rgba(26,39,68,0)"); g.fillStyle = gr2; g.fillRect(0, 0, 128, 128); }
   const shTex = new THREE.CanvasTexture(shc);
   const TW = 3.2, TH = TW * 450 / 640, shards = [];
-  const POS = [[-.3, 4.35, -.4, -.15], [2.3, 4.05, -1, .13], [5.0, 4.45, -.4, -.1], [.2, 2.45, 0, .12], [3.1, 2.6, .3, -.12], [5.6, 2.4, -1, .14]];
   TILES.forEach((tt, i) => {
     const grp = new THREE.Group();
     const f = new THREE.Mesh(new THREE.PlaneGeometry(TW, TH), new THREE.MeshBasicMaterial({ map: tileTex(tt[0], tt[1], tt[2]), transparent: true }));
     const b2 = new THREE.Mesh(new THREE.PlaneGeometry(TW, TH), new THREE.MeshBasicMaterial({ map: backTex, transparent: true })); b2.rotation.y = Math.PI; b2.position.z = -.02; f.position.z = .02;
     const sh = new THREE.Mesh(new THREE.PlaneGeometry(TW * 1.45, TH * 1.5), new THREE.MeshBasicMaterial({ map: shTex, transparent: true, depthWrite: false })); sh.position.set(.1, -.18, -.15);
-    grp.add(sh, b2, f); grp.scale.setScalar(.74); grp.position.set(POS[i][0], POS[i][1], POS[i][2]);
-    grp.userData = { y0: POS[i][1], r0: POS[i][3], ph: rnd() * 6.28, sw: .3 + rnd() * .3, fl: 2, i }; S.add(grp); shards.push(grp);
+    grp.add(sh, b2, f); grp.position.set(2.6, 3.4, 0);
+    grp.userData = { mats: [f.material, b2.material, sh.material], ph: rnd() * 6.28, sw: .3 + rnd() * .3, fl: 2, i }; S.add(grp); shards.push(grp);
   });
 
   shards.forEach(m => m.userData.fl = 1);
+  let tilesOn = true, cur = 0, target = 0, hold = 0;
   let w = 1, h = 1, mx = 0, my = 0, cx = 0, cy = 0, energy = 0, eT = 0, bump = 0, t = 0, last = performance.now(), raf = 0, alive = true;
   function resize() {
     const r = host.getBoundingClientRect(); w = Math.max(2, r.width); h = Math.max(2, r.height); R.setSize(w, h, false);
-    cam.aspect = w / h; const tiles = w >= 700; shards.forEach(m => m.visible = tiles); const wide = Math.min(1.6, Math.max(.9, cam.aspect));
+    cam.aspect = w / h; const wide = Math.min(1.6, Math.max(.9, cam.aspect));
     cam.position.set(0, 5.5, 17 / Math.min(1, wide * .85)); cam.updateProjectionMatrix(); if (reduce) frame(0);
   }
   function frame(dt) {
@@ -364,9 +364,17 @@ function LoginScene(host, canvas) {
       col[i * 3] = tmp.r; col[i * 3 + 1] = tmp.g; col[i * 3 + 2] = tmp.b;
     }
     pos.needsUpdate = true; geo.attributes.color.needsUpdate = true; wire.material.opacity = .3 + energy * .25;
+    // slideshow: one tile in focus, its neighbours either side, advancing every few seconds
+    hold += dt; if (hold > 3.6 && !reduce) { target++; hold = 0; }
+    cur += (target - cur) * Math.min(1, dt * 3.2);
+    const NT = shards.length;
     shards.forEach(m => { const u = m.userData; if (u.fl < 1) u.fl = Math.min(1, u.fl + dt * .9); const e = Math.max(0, u.fl), eo = e * e * (3 - 2 * e);
-      m.position.y = u.y0 + Math.sin(t * u.sw + u.ph) * (.3 + energy * .25);
-      m.rotation.y = u.r0 + Math.sin(t * .35 + u.ph) * .28 + cx * .3 + eo * Math.PI * 2; m.rotation.x = Math.sin(t * .3 + u.ph) * .08 - cy * .12; });
+      let d = (((u.i - cur) % NT) + NT + NT / 2) % NT - NT / 2, ad = Math.abs(d);
+      const op = ad <= 1 ? 1 : Math.max(0, 1 - (ad - 1) * 1.8) * .85;
+      m.visible = tilesOn && op > .01; u.mats.forEach(x => x.opacity = op);
+      m.position.set(2.5 + d * 3.0, 3.4 + Math.sin(t * .7 + u.ph) * (.12 + energy * .1), -ad * 1.6);
+      m.scale.setScalar((1.18 - Math.min(ad, 2) * .2) * .9);
+      m.rotation.y = -d * .5 + cx * .18 + eo * Math.PI * 2; m.rotation.x = Math.sin(t * .4 + u.ph) * .04 - cy * .08; });
     cx += (mx - cx) * Math.min(1, dt * 3); cy += (my - cy) * Math.min(1, dt * 3);
     cam.position.x = cx * 1.6; cam.position.y = 5.5 + cy * .8; cam.lookAt(0, 0, 0);
     R.render(S, cam);
@@ -376,9 +384,8 @@ function LoginScene(host, canvas) {
   new ResizeObserver(resize).observe(host);
   canvas.addEventListener("webglcontextlost", e => { e.preventDefault(); alive = false; cancelAnimationFrame(raf); canvas.style.display = "none"; });
   resize(); if (reduce) frame(0); else raf = requestAnimationFrame(loop);
-  return { energy(v) { eT = v; }, pulse() { bump = 1; shards.forEach(m => m.userData.fl = -m.userData.i * .12); if (reduce) frame(0); } };
+  return { energy(v) { eT = v; }, pulse() { bump = 1; hold = 0; shards[((target % shards.length) + shards.length) % shards.length].userData.fl = 0; if (reduce) frame(0); } };
 }
-
     var host = document.getElementById("heroBand"), canvas = document.getElementById("bgGL");
     var scene = LoginScene(host, canvas);
     if (!scene) { canvas.style.display = "none"; return; }
