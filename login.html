@@ -97,6 +97,13 @@
   .light-beam{position:absolute;top:-20%;width:2px;pointer-events:none;z-index:1;border-radius:2px;}
   @keyframes beamFall{0%{transform:translateY(-10%) scaleX(1);opacity:0;}15%{opacity:1;}85%{opacity:0.6;}100%{transform:translateY(120vh) scaleX(1.4);opacity:0;}}
 
+
+  /* ---- three.js backdrop (light mode only): a soft low-poly wave with the portal's own tiles floating above it.
+     Falls back to the drifting triangles above if WebGL is unavailable, and is switched off in Dark/Inverted. ---- */
+  #bgGL{position:absolute;inset:0;width:100%;height:100%;display:block;z-index:1;pointer-events:none;}
+  .hero-band.gl3 .tri,.hero-band.gl3 .orb,.hero-band.gl3 .light-beam,.hero-band.gl3 .particle{display:none;}
+  :root[data-color-mode="dark"] #bgGL,:root[data-color-mode="inverted"] #bgGL{display:none;}
+
   @keyframes edgFadeUp{from{opacity:0;transform:translateY(16px);}to{opacity:1;transform:translateY(0);}}
 
   @media (prefers-reduced-motion:reduce){
@@ -191,7 +198,8 @@
 <body>
 
 <div class="split">
-<div class="hero-band">
+<div class="hero-band" id="heroBand">
+  <canvas id="bgGL" aria-hidden="true"></canvas>
   <div class="tri tri-a"></div>
   <div class="tri tri-b"></div>
   <div class="tri tri-c"></div>
@@ -261,6 +269,127 @@
   <div class="rule"><span></span><span></span><span></span></div>
 </a>
 
+<script src="vendor/three-r128.min.js"></script>
+<script>
+// Sign-in backdrop (three.js, self-hosted). Purely decorative: any failure leaves the CSS triangles in place.
+(function () {
+  try {
+    var mode = document.documentElement.getAttribute("data-color-mode");
+    if (mode === "dark" || mode === "inverted") return;
+function LoginScene(host, canvas) {
+  if (!window.THREE) return null;
+  let R; try { R = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true }); } catch (e) { return null; }
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  R.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+  const S = new THREE.Scene(), cam = new THREE.PerspectiveCamera(38, 1, .1, 120);
+  S.fog = new THREE.Fog(0xeef3f9, 22, 46);
+  S.add(new THREE.HemisphereLight(0xffffff, 0xb7cce0, .5));
+  const dl = new THREE.DirectionalLight(0xffffff, .5); dl.position.set(6, 10, 8); S.add(dl);
+  const dl2 = new THREE.DirectionalLight(0x5fb6e0, .2); dl2.position.set(-8, 3, -4); S.add(dl2);
+
+  // low-poly wave surface
+  const SW = 64, SH = 38, W = 56, Hh = 34, geo = new THREE.PlaneGeometry(W, Hh, SW, SH);
+  const pos = geo.attributes.position, n = pos.count, col = new Float32Array(n * 3); geo.setAttribute("color", new THREE.BufferAttribute(col, 3));
+  const cLow = new THREE.Color(0xe3f0fa), cMid = new THREE.Color(0x7cc4e6), cHi = new THREE.Color(0x3ab0bd), cDeep = new THREE.Color(0x25365c), tmp = new THREE.Color();
+  const surf = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: .8, metalness: 0, side: THREE.DoubleSide }));
+  const wire = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0xffffff, wireframe: true, transparent: true, opacity: .35 }));
+  const wave = new THREE.Group(); wave.add(surf, wire); wave.rotation.x = -1.18; wave.position.set(0, -11, -2); S.add(wave);
+  const base = []; for (let i = 0; i < n; i++) base.push([pos.getX(i), pos.getY(i)]);
+
+  // floating portal tiles (same look as the tiles on the portal home page)
+  let seed = 11; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  function rr(g, x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
+  const P = d => new Path2D(d);
+  const ICONS = {
+    leave: g => { rr(g, 3, 4.5, 18, 16, 2); g.stroke(); g.stroke(P("M3 9.5h18M8 3v3M16 3v3")); g.stroke(P("M8 14h3M13 14h3M8 17.5h3")); },
+    huddle: g => { g.stroke(P("M12 3.5l1.6 3.6 3.9.4-2.9 2.6.9 3.8L12 11.9l-3.5 2 .9-3.8-2.9-2.6 3.9-.4z")); g.stroke(P("M5 20.5h14M8 17.5h8")); },
+    links: g => { g.stroke(P("M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1 1")); g.stroke(P("M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1-1")); },
+    oncall: g => { g.stroke(P("M20.5 13.5A8.5 8.5 0 1 1 10.5 3.5a6.5 6.5 0 0 0 10 10z")); },
+    tasks: g => { rr(g, 4, 3.5, 16, 17, 2); g.stroke(); g.stroke(P("M8 9l1.6 1.6L12.5 7.5M8 15l1.6 1.6 2.9-3.1M14.5 9.5H17M14.5 15.5H17")); },
+    echo: g => { g.stroke(P("M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.5-4.6A8 8 0 1 1 21 12z")); g.stroke(P("M8.5 11h7M8.5 14.5h4")); }
+  };
+  const TILES = [
+    ["Leave Manager", "Leave, TOIL and study leave for both sites.", "leave"],
+    ["Huddle Board", "Pinned notices and updates for both sites.", "huddle"],
+    ["Quick Links", "One-click shortcuts to the systems you use daily.", "links"],
+    ["On-Call Rota", "On-call cover for each site and swap requests.", "oncall"],
+    ["Task Manager", "Private, daily and set tasks on lists and a calendar.", "tasks"],
+    ["ED&G Echo\u2122", "Instant messages to colleagues, one to one or in groups.", "echo"]
+  ];
+  function tileTex(title, desc, icon) {
+    const c = document.createElement("canvas"); c.width = 640; c.height = 450; const g = c.getContext("2d");
+    rr(g, 6, 6, 628, 438, 30); g.fillStyle = "#ffffff"; g.fill(); g.lineWidth = 3; g.strokeStyle = "#d5deea"; g.stroke();
+    g.save(); rr(g, 6, 6, 628, 438, 30); g.clip(); g.fillStyle = "#12a0ad"; g.fillRect(0, 0, 640, 22); g.restore();
+    g.save(); g.translate(44, 64); g.scale(4.6, 4.6); g.strokeStyle = "#1a2744"; g.lineWidth = 1.8; g.lineCap = "round"; g.lineJoin = "round"; ICONS[icon](g); g.restore();
+    g.fillStyle = "#1a2744"; g.font = "800 56px 'Segoe UI',Tahoma,sans-serif"; g.fillText(title, 44, 262);
+    g.fillStyle = "#5b6b85"; g.font = "500 35px 'Segoe UI',Tahoma,sans-serif";
+    let line = "", y = 314, lines = 0; desc.split(" ").forEach(wd => { const tl = line + wd + " "; if (g.measureText(tl).width > 560 && line) { g.fillText(line.trim(), 44, y); y += 44; line = wd + " "; lines++; } else line = tl; });
+    if (line && lines < 3) g.fillText(line.trim(), 44, y);
+    const t = new THREE.CanvasTexture(c); t.anisotropy = 4; return t;
+  }
+  const bc = document.createElement("canvas"); bc.width = 640; bc.height = 450; { const g = bc.getContext("2d"); rr(g, 6, 6, 628, 438, 30); g.fillStyle = "#e6eef7"; g.fill(); g.save(); rr(g, 6, 6, 628, 438, 30); g.clip(); g.fillStyle = "#12a0ad"; g.fillRect(0, 0, 640, 22); g.restore(); }
+  const backTex = new THREE.CanvasTexture(bc);
+  const shc = document.createElement("canvas"); shc.width = shc.height = 128; { const g = shc.getContext("2d"), gr2 = g.createRadialGradient(64, 64, 8, 64, 64, 64); gr2.addColorStop(0, "rgba(26,39,68,.30)"); gr2.addColorStop(1, "rgba(26,39,68,0)"); g.fillStyle = gr2; g.fillRect(0, 0, 128, 128); }
+  const shTex = new THREE.CanvasTexture(shc);
+  const TW = 3.2, TH = TW * 450 / 640, shards = [];
+  const POS = [[-.3, 4.35, -.4, -.15], [2.3, 4.05, -1, .13], [5.0, 4.45, -.4, -.1], [.2, 2.45, 0, .12], [3.1, 2.6, .3, -.12], [5.6, 2.4, -1, .14]];
+  TILES.forEach((tt, i) => {
+    const grp = new THREE.Group();
+    const f = new THREE.Mesh(new THREE.PlaneGeometry(TW, TH), new THREE.MeshBasicMaterial({ map: tileTex(tt[0], tt[1], tt[2]), transparent: true }));
+    const b2 = new THREE.Mesh(new THREE.PlaneGeometry(TW, TH), new THREE.MeshBasicMaterial({ map: backTex, transparent: true })); b2.rotation.y = Math.PI; b2.position.z = -.02; f.position.z = .02;
+    const sh = new THREE.Mesh(new THREE.PlaneGeometry(TW * 1.45, TH * 1.5), new THREE.MeshBasicMaterial({ map: shTex, transparent: true, depthWrite: false })); sh.position.set(.1, -.18, -.15);
+    grp.add(sh, b2, f); grp.scale.setScalar(.74); grp.position.set(POS[i][0], POS[i][1], POS[i][2]);
+    grp.userData = { y0: POS[i][1], r0: POS[i][3], ph: rnd() * 6.28, sw: .3 + rnd() * .3, fl: 2, i }; S.add(grp); shards.push(grp);
+  });
+
+  shards.forEach(m => m.userData.fl = 1);
+  let w = 1, h = 1, mx = 0, my = 0, cx = 0, cy = 0, energy = 0, eT = 0, bump = 0, t = 0, last = performance.now(), raf = 0, alive = true;
+  function resize() {
+    const r = host.getBoundingClientRect(); w = Math.max(2, r.width); h = Math.max(2, r.height); R.setSize(w, h, false);
+    cam.aspect = w / h; const tiles = w >= 700; shards.forEach(m => m.visible = tiles); const wide = Math.min(1.6, Math.max(.9, cam.aspect));
+    cam.position.set(0, 5.5, 17 / Math.min(1, wide * .85)); cam.updateProjectionMatrix(); if (reduce) frame(0);
+  }
+  function frame(dt) {
+    t += dt; energy += (eT - energy) * Math.min(1, dt * 3); bump *= Math.pow(.03, dt);
+    const amp = 1 + energy * .9 + bump * 1.2, sp = 1 + energy * 1.2 + bump * 2;
+    const mxw = mx * 22, myw = (my * 8) - 2;
+    for (let i = 0; i < n; i++) {
+      const x = base[i][0], y = base[i][1];
+      let z = Math.sin(x * .32 + t * .7 * sp) * .75 + Math.sin(y * .45 - t * .55 * sp) * .55 + Math.sin((x + y) * .2 + t * .35) * .7;
+      const dx = x - mxw, dy = y - myw; z += 1.5 * Math.exp(-(dx * dx + dy * dy) / 14);
+      z *= amp; pos.setZ(i, z);
+      const k = Math.max(0, Math.min(1, (z / amp + 2) / 4)), d = Math.max(0, Math.min(1, (-y + 4) / 22));
+      if (k < .5) tmp.copy(cLow).lerp(cMid, k * 2); else tmp.copy(cMid).lerp(cHi, (k - .5) * 2);
+      tmp.lerp(cDeep, d * .55 * k);
+      col[i * 3] = tmp.r; col[i * 3 + 1] = tmp.g; col[i * 3 + 2] = tmp.b;
+    }
+    pos.needsUpdate = true; geo.attributes.color.needsUpdate = true; wire.material.opacity = .3 + energy * .25;
+    shards.forEach(m => { const u = m.userData; if (u.fl < 1) u.fl = Math.min(1, u.fl + dt * .9); const e = Math.max(0, u.fl), eo = e * e * (3 - 2 * e);
+      m.position.y = u.y0 + Math.sin(t * u.sw + u.ph) * (.3 + energy * .25);
+      m.rotation.y = u.r0 + Math.sin(t * .35 + u.ph) * .28 + cx * .3 + eo * Math.PI * 2; m.rotation.x = Math.sin(t * .3 + u.ph) * .08 - cy * .12; });
+    cx += (mx - cx) * Math.min(1, dt * 3); cy += (my - cy) * Math.min(1, dt * 3);
+    cam.position.x = cx * 1.6; cam.position.y = 5.5 + cy * .8; cam.lookAt(0, 0, 0);
+    R.render(S, cam);
+  }
+  function loop(now) { if (!alive) return; raf = requestAnimationFrame(loop); const dt = Math.min(.05, (now - last) / 1000); last = now; if (!document.hidden) frame(dt); }
+  addEventListener("pointermove", e => { mx = (e.clientX / innerWidth) * 2 - 1; my = -((e.clientY / innerHeight) * 2 - 1); }, { passive: true });
+  new ResizeObserver(resize).observe(host);
+  canvas.addEventListener("webglcontextlost", e => { e.preventDefault(); alive = false; cancelAnimationFrame(raf); canvas.style.display = "none"; });
+  resize(); if (reduce) frame(0); else raf = requestAnimationFrame(loop);
+  return { energy(v) { eT = v; }, pulse() { bump = 1; shards.forEach(m => m.userData.fl = -m.userData.i * .12); if (reduce) frame(0); } };
+}
+
+    var host = document.getElementById("heroBand"), canvas = document.getElementById("bgGL");
+    var scene = LoginScene(host, canvas);
+    if (!scene) { canvas.style.display = "none"; return; }
+    host.classList.add("gl3");
+    var pw = document.getElementById("password"), ui = document.getElementById("userId");
+    pw.addEventListener("focus", function () { scene.energy(1); }); pw.addEventListener("blur", function () { scene.energy(0); });
+    ui.addEventListener("focus", function () { scene.energy(.4); }); ui.addEventListener("blur", function () { scene.energy(0); });
+    document.getElementById("loginForm").addEventListener("submit", function () { scene.pulse(); });
+  } catch (e) { var c = document.getElementById("bgGL"); if (c) c.style.display = "none"; }
+})();
+</script>
 <script src="shared.js"></script>
 <script>
 const params = new URLSearchParams(window.location.search);
